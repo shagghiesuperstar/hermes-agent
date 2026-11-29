@@ -2171,8 +2171,47 @@ def update_job(job_id: str, updates: dict[str, Any]) -> Optional[dict[str, Any]]
     return _with_job(job_id, apply)
 
 
+def pause_reason_default() -> str:
+    """Attributed fallback for a pause with no stated reason.
+
+    Never store ``None``: an empty reason leaves the pause unattributable, so a critical
+    scheduler can end up paused with no audit trail at all — the failure mode behind
+    SHA-5686, where a paused puller looks exactly like an idle fleet and nothing alarms.
+    Name the caller instead — process id, the command that ran, the session, the user —
+    so the trail exists even when the caller was careless.
+    """
+    bits = ["no reason stated"]
+    try:
+        bits.append("caller_pid=%d" % os.getpid())
+        bits.append("caller_ppid=%d" % os.getppid())
+    except Exception:
+        pass
+    for var in ("HERMES_SESSION_ID", "HERMES_SESSION_KEY"):
+        val = os.environ.get(var)
+        if val:
+            bits.append("%s=%s" % (var.lower(), val))
+            break
+    who = os.environ.get("HERMES_USER") or os.environ.get("USER")
+    if who:
+        bits.append("user=%s" % who)
+    try:
+        import subprocess
+        cmd = subprocess.run(
+            ["ps", "-o", "command=", "-p", str(os.getppid())],
+            capture_output=True, text=True, timeout=5).stdout.strip()
+        if cmd:
+            bits.append("caller=%s" % cmd[:160])
+    except Exception:
+        pass
+    return " | ".join(bits)
+
+
 def pause_job(job_id: str, reason: Optional[str] = None) -> Optional[dict[str, Any]]:
-    """Pause a job without deleting it. Accepts a job ID or name."""
+    """Pause a job without deleting it. Accepts a job ID or name.
+
+    A pause always records WHY it happened. An omitted reason becomes an attributed
+    default naming the caller instead of ``None``, so every pause is attributable later.
+    """
     job = resolve_job_ref(job_id)
     if not job:
         return None
@@ -2180,7 +2219,7 @@ def pause_job(job_id: str, reason: Optional[str] = None) -> Optional[dict[str, A
         "enabled": False,
         "state": "paused",
         "paused_at": _hermes_now().isoformat(),
-        "paused_reason": reason,
+        "paused_reason": reason or pause_reason_default(),
     })
 
 
@@ -2215,11 +2254,21 @@ def resume_job(job_id: str) -> Optional[dict[str, Any]]:
         raise ValueError(
             f"Cannot resume: one-shot time {run_at} is in the past "
             f"(grace window: {ONESHOT_GRACE_SECONDS}s) and will never fire.")
+    # The pause trail must survive the resume: clearing paused_reason in place erases the
+    # only record of WHY the job was stopped, which is exactly what a later investigation
+    # needs (SHA-5686). Archive it instead of discarding it.
+    history = list(job.get("pause_history") or [])
+    history.append({
+        "paused_at": job.get("paused_at"),
+        "paused_reason": job.get("paused_reason"),
+        "resumed_at": _hermes_now().isoformat(),
+    })
     return update_job(job["id"], {
         "enabled": True,
         "state": "scheduled",
         "paused_at": None,
         "paused_reason": None,
+        "pause_history": history[-10:],
         "next_run_at": next_run_at,
     })
 
