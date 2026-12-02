@@ -550,13 +550,34 @@ def lifecycle_scan_root_within_budget(text: str) -> bool:
         return False
 
 
-def _budget_exhausted(budget: _LifecycleScanBudget, what: str, depth: int) -> bool:
+_SCAN_CAP_FOR_KIND = {
+    "remote reads": "_MAX_LIFECYCLE_SCAN_REMOTE_READS",
+    "paths": "_MAX_LIFECYCLE_SCAN_PATHS",
+    "text": "_MAX_LIFECYCLE_SCAN_BYTES, _MAX_LIFECYCLE_SCAN_LINES or _MAX_LIFECYCLE_SCAN_LINE_BYTES",
+}
+
+
+def _budget_exhausted(
+    budget: _LifecycleScanBudget, what: str, depth: int, path: Optional[Path] = None,
+) -> bool:
+    """Fail closed on an exhausted walk budget, naming *path* and the remediation.
+
+    A bare counter ("remote reads at depth 1") tells the operator and the model nothing about
+    which read ran it out or what to do next, so a legitimate command gets reworded and retried
+    until the session gives up (#SHA-5770).
+    """
+    where = f" while reading `{path}`" if path is not None else ""
+    cap = _SCAN_CAP_FOR_KIND.get(what, "_MAX_LIFECYCLE_SCAN_*")
     logger.warning(
-        "lifecycle guard scan budget exhausted (%s at depth %d); "
-        "failing closed — see _MAX_LIFECYCLE_SCAN_* in cron/lifecycle_guard.py",
-        what, depth,
+        "lifecycle guard scan budget exhausted (%s at depth %d)%s; "
+        "failing closed — raise %s in cron/lifecycle_guard.py for this walk",
+        what, depth, where, cap,
     )
-    budget.refusal = f"the scan budget was exhausted ({what} at depth {depth})"
+    budget.refusal = (
+        f"the scan budget was exhausted ({what} at depth {depth}){where}. This is a work limit "
+        f"inside cron/lifecycle_guard.py, not a gateway lifecycle command: raise {cap} for this "
+        "walk, or run the same script from a shell outside the gateway process"
+    )
     return True
 
 
@@ -823,8 +844,22 @@ def _expand_candidate_path(candidate: str) -> Optional[Path]:
         return None
 
 
+# Characters the SHELL expands at run time. `_expand_candidate_path` expands `~` and nothing else,
+# so a token carrying `$VAR`, a backtick, or a glob names no file the walk can open: the literal
+# path is a guaranteed miss. On a backend each miss is a network roundtrip charged to the walk
+# budget, and a wrapper whose every reference is `"${CHECKS}/x.sh"` therefore spent the entire
+# remote-read budget on reads that could never succeed and refused itself (#SHA-5770).
+_UNEXPANDED_TOKEN_CHARS = ("$", "`", "*", "?")
+
+
 def _resolved_or_nothing(candidate: str, cwd: Optional[str]) -> Iterator[Path]:
-    """Yield *candidate* anchored on *cwd* (or the process cwd) when it is a real path."""
+    """Yield *candidate* anchored on *cwd* (or the process cwd) when it is a real path.
+
+    Candidates carrying unexpanded shell metacharacters are skipped: the guard cannot resolve them
+    here, so scanning them would only spend budget on a guaranteed miss (#SHA-5770).
+    """
+    if any(char in candidate for char in _UNEXPANDED_TOKEN_CHARS):
+        return
     path = _expand_candidate_path(candidate)
     if path is None:
         return
@@ -1145,7 +1180,7 @@ def _contains_unsafe_gateway_action(
             continue
         if not budget.charge_path():
             if candidate_executed:
-                return _budget_exhausted(budget, "paths", depth)
+                return _budget_exhausted(budget, "paths", depth, script_path)
             break  # remaining candidates are all mentions
         visited.add(resolved)
         # Never read more than the walk can still afford to tokenize; a file larger than the
@@ -1160,7 +1195,7 @@ def _contains_unsafe_gateway_action(
             # local read — sanitize identically (binary skip + size fail-closed).
             if not budget.charge_remote_read():
                 if candidate_executed:
-                    return _budget_exhausted(budget, "remote reads", depth)
+                    return _budget_exhausted(budget, "remote reads", depth, script_path)
                 break
             script_text, unsafe = _sanitize_remote_script_text(
                 read_remote_script(str(script_path)), max_bytes=budget.bytes_remaining

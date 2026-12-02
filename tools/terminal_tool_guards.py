@@ -308,10 +308,18 @@ def gateway_lifecycle_block(
         mounted_host=getattr(env, "host_cwd", None),
         env=env,
     )
+    # A local backend IS this filesystem: `_read_script_for_guard`'s host read has already covered
+    # every path the walk can name, so the `env.execute('head -c …')` fallback can only re-ask the
+    # same filesystem, one subprocess per unresolvable candidate token, and charge a "remote read"
+    # for each of them. That fallback exists for backends that are NOT this host (#SHA-5770).
+    remote_reader = (
+        None if env_type == "local"
+        else (lambda p: _read_script_for_guard(env, guard_cwd, p, _MAX_REFERENCED_SCRIPT_BYTES))
+    )
     unsafe, refusal = scan_gateway_lifecycle(
         command,
         cwd=guard_cwd,
-        read_remote_script=lambda p: _read_script_for_guard(env, guard_cwd, p, _MAX_REFERENCED_SCRIPT_BYTES),
+        read_remote_script=remote_reader,
     )
     if unsafe and refusal:
         # Not a lifecycle command: a script the command EXECUTES could not be scanned (budget,

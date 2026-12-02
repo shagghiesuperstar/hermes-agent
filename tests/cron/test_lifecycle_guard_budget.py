@@ -127,6 +127,59 @@ def test_cumulative_text_budget_bounds_recursive_scan(monkeypatch, tmp_path):
 
 
 
+def test_remote_read_refusal_names_the_path_and_the_remediation(monkeypatch):
+    """A budget refusal must say WHICH read ran it out and what to do about it.
+
+    A bare counter ("remote reads at depth 1") is what sent the operator down a
+    four-hand-step reseal path: nothing in the message said the limit is a work
+    cap in this file rather than a lifecycle-command verdict (#SHA-5770).
+    """
+    monkeypatch.setattr(lifecycle_guard, "_MAX_LIFECYCLE_SCAN_REMOTE_READS", 1)
+
+    def remote(path: str):
+        return "echo ok\n"
+
+    unsafe, refusal = lifecycle_guard.scan_gateway_lifecycle(
+        "bash /remote/a.sh && bash /remote/b.sh", read_remote_script=remote,
+    )
+    assert unsafe is True
+    assert refusal is not None
+    assert "/remote/b.sh" in refusal
+    assert "_MAX_LIFECYCLE_SCAN_REMOTE_READS" in refusal
+
+
+def test_unexpanded_shell_token_is_never_read_from_the_backend(tmp_path):
+    """A wrapper whose every reference is `"${CHECKS}/x.sh"` must not spend the
+    remote-read budget: the guard cannot expand the variable, so each such
+    candidate is a guaranteed miss — and enough of them refused the wrapper
+    outright, which is the sanctioned-reseal break in #SHA-5770."""
+    reads: list[str] = []
+    lines = [f'bash "${{CHECKS}}/guard_{index:02d}.sh" --verify "$TARGET"' for index in range(70)]
+    wrapper = tmp_path / "reseal.sh"
+    wrapper.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    assert (
+        guard(f"bash {shlex.quote(str(wrapper))}", read_remote_script=lambda p: reads.append(p) or None)
+        is False
+    )
+    assert reads == []
+
+
+def test_glob_and_command_substitution_tokens_are_not_read_either(tmp_path):
+    reads: list[str] = []
+    wrapper = tmp_path / "glob.sh"
+    wrapper.write_text(
+        'bash "${CHECKS}"/*.sh\nbash "$(dirname "$0")/x.sh"\n',
+        encoding="utf-8",
+    )
+
+    assert (
+        guard(f"bash {shlex.quote(str(wrapper))}", read_remote_script=lambda p: reads.append(p) or None)
+        is False
+    )
+    assert reads == []
+
+
 def test_remote_script_sanitizer_honours_remaining_budget():
     text, unsafe = lifecycle_guard._sanitize_remote_script_text(
         "echo ok\n", max_bytes=4
