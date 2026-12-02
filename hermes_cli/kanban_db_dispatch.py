@@ -138,6 +138,11 @@ class DispatchResult:
     """``(task_id, reason)`` skipped by the respawn guard: ``"blocker_auth"``
     (quota/auth error — also auto-blocked), ``"recent_success"`` (completed run
     within guard window), ``"active_pr"`` (GitHub PR URL in a recent comment)."""
+    review_admission_refused: list[tuple[str, str]] = field(default_factory=list)
+    """``(task_id, reason)`` review cards the dispatcher refused to spawn because
+    the builder family is unnameable or the model override is that same family
+    (SHA-5749). Not spawned and not failed: the card needs a durable builder
+    token or a different reviewer pin."""
     rate_limited: list[str] = field(default_factory=list)
     """Task ids whose workers bailed on a provider rate-limit / quota wall
     (EX_TEMPFAIL sentinel exit) and were released to ``ready`` WITHOUT counting
@@ -2049,6 +2054,137 @@ def _call_spawn_fn(spawn_fn, task: Task, workspace: str, board: Optional[str]) -
         return spawn_fn(task, workspace)
 
 
+_UNSET = object()
+_REVIEW_GATE = _UNSET
+
+
+def _review_gate_path() -> str:
+    """Where the host-local review gate lives (overridable for tests)."""
+    return os.environ.get("RI_GATE_PATH") or os.path.expanduser(
+        "~/.hermes/scripts/review_independence.py"
+    )
+
+
+def _review_gate_module():
+    """Host-local review-independence gate (SHA-5749), loaded best-effort.
+
+    review_independence.py is the canonical builder-family resolver; loading it keeps one
+    family map instead of a fork that drifts. Absent/unimportable -> None (fail open), so
+    a stock hermes-agent tree still dispatches exactly as before.
+    """
+    global _REVIEW_GATE
+    if _REVIEW_GATE is not _UNSET:
+        return _REVIEW_GATE
+    try:
+        import importlib.util
+        path = _review_gate_path()
+        if not os.path.exists(path):
+            _REVIEW_GATE = None
+            return None
+        spec = importlib.util.spec_from_file_location("hermes_review_independence_gate", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)  # type: ignore[union-attr]
+        _REVIEW_GATE = mod
+    except Exception:
+        _REVIEW_GATE = None
+    return _REVIEW_GATE
+
+
+def _reviewer_assignee(gate, assignee: str) -> bool:
+    """Is this row assigned to a reviewer profile? The gate's OWN set, never a fork."""
+    profiles = getattr(gate, "_REVIEWER_PROFILES", None) or ()
+    return bool((assignee or "").strip().lower() in profiles)
+
+
+def _title_says_review(gate, title: str) -> bool:
+    """The gate's own review-title predicate. Absent predicate -> False, never a guess."""
+    fn = getattr(gate, "is_review_title", None)
+    if not callable(fn):
+        return False
+    try:
+        return bool(fn(title or ""))
+    except Exception:
+        return False
+
+
+def _review_admission_refusal(conn, task_id: str, assignee: str, *, board=None):
+    """Named refusal for a review card that must not be spawned, or None.
+
+    Two cases, both known BEFORE the review work: no durable builder identifier anywhere
+    (the verdict gate would dead-end it), or the model_override family equals the builder
+    family the card names (a self-review by construction). The decision lives in
+    review_independence.review_claim_refusal so the family map is not forked here.
+
+    Every lane calls this, because a review card can be CREATED in `ready` (t_b07760c3 was).
+
+    ORDINARY WORK IS NEVER REFUSED HERE. That is the contract of this helper: the only card
+    it may stop is one it can prove is a review card -- the gate's reviewer set or the
+    gate's own title predicate. An earlier revision turned a missing or raising gate call
+    into a refusal string for EVERY row before it looked at the card at all, which stopped
+    dispatch for every lane. A gate that cannot answer for a non-review card now returns
+    None and the card spawns exactly as it did before this patch.
+
+    Fail-closed applies to REVIEW cards only:
+      * gate predates SHA-5749 (no review_claim_refusal) -> refuse, naming the gate path;
+      * gate raises -> refuse, naming the exception;
+      * the task row cannot be read -> refuse only when the assignee is a reviewer.
+    An absent gate file (stock tree) still fails open, as documented.
+    """
+    gate = _review_gate_module()
+    if gate is None:
+        return None
+    review_assignee = _reviewer_assignee(gate, assignee)
+    try:
+        row = conn.execute(
+            "SELECT id, title, body, assignee, model_override, provider_override "
+            "FROM tasks WHERE id = ?",
+            (task_id,),
+        ).fetchone()
+    except Exception as exc:
+        if not review_assignee:
+            return None
+        return (
+            f"REVIEW-INDEPENDENCE: could not read the task row "
+            f"({type(exc).__name__}: {exc}). Refusing to spawn an unverified review; "
+            f"fix the board read before re-dispatch."
+        )
+    if row is None:
+        return None
+    is_review = review_assignee or _title_says_review(gate, row["title"])
+    claim_refusal = getattr(gate, "review_claim_refusal", None)
+    if not callable(claim_refusal):
+        if not is_review:
+            return None
+        return (
+            f"REVIEW-INDEPENDENCE: the review gate at {_review_gate_path()} predates "
+            f"SHA-5749 (it has no review_claim_refusal), so this review card cannot be "
+            f"admitted. Install the gate half of the SHA-5749 patch (reapply entry "
+            f"sha5749-dispatch-review-admission) before re-dispatch."
+        )
+    try:
+        db = _kb.kanban_db_path(board=board)
+    except Exception:
+        db = None
+    kwargs = dict(
+        title=row["title"] or "",
+        body=row["body"] or "",
+        assignee=row["assignee"] or assignee or "",
+        model=row["model_override"] or "",
+        provider=row["provider_override"] or "",
+    )
+    try:
+        return claim_refusal(task_id, str(db) if db else None, **kwargs)
+    except Exception as exc:
+        if not is_review:
+            return None
+        return (
+            f"REVIEW-INDEPENDENCE: the admission gate raised "
+            f"{type(exc).__name__}: {exc}. Refusing to spawn a review card whose "
+            f"independence cannot be proven. Fix the gate (or clear the model override) "
+            f"before re-dispatch."
+        )
+
+
 def _dispatch_lane_task(
     conn: sqlite3.Connection,
     row: sqlite3.Row,
@@ -2110,6 +2246,26 @@ def _dispatch_lane_task(
         if not dry_run:
             with _kb.write_txn(conn):
                 _kb._append_event(conn, task_id, "respawn_guarded", {"reason": guard_reason})
+        return False
+
+    # SHA-5749: never spawn a card that the review gate can only dead-end. Refusing
+    # here is the claim-time gate; without it the run reviews, then dead-ends waiting
+    # for a builder token no worker can write. Every lane is checked because a review
+    # card can be CREATED in `ready` (t_b07760c3 was); the gate returns None for a row
+    # that is not a review card, so this is cheap for ordinary work.
+    admission = _review_admission_refusal(conn, task_id, assignee, board=board)
+    if admission is not None:
+        result.review_admission_refused.append((task_id, admission))
+        if not dry_run:
+            with _kb.write_txn(conn):
+                last = conn.execute(
+                    "SELECT kind, payload FROM task_events WHERE task_id = ? "
+                    "ORDER BY created_at DESC, id DESC LIMIT 1", (task_id,)).fetchone()
+                payload = _kb._json_or_null({"reason": admission})
+                if (last is None or last["kind"] != "review_admission_refused"
+                        or last["payload"] != payload):
+                    _kb._append_event(conn, task_id, "review_admission_refused",
+                                      {"reason": admission})
         return False
 
     def _count_spawn(name: str) -> None:
