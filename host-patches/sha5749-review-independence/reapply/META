@@ -1,0 +1,33 @@
+# SHA-5749 — dispatch admission must refuse a review card that cannot record a verdict.
+# DATA, not a script: every field below is read with grep, never sourced.
+ID=sha5749-dispatch-review-admission
+CARD=SHA-5749
+PR=shagghiesuperstar/hermes-agent#6
+BRANCH=shag/sha-5749-fix-a-review-card-can-be-grilled-to-a-dead-end
+COMMIT=2ca0c1018d3b028fdc834f8c6d39ac7c717c1a68
+TITLE=kanban dispatch: refuse a review card that cannot record a verdict, on every lane (SHA-5749 r8)
+AR=r1 REQUEST_CHANGES -> r3 -> AR-VERIFY SHA-5762 CONFIRMED 2 -> r6/r7 fix the dead end -> AR r8 REQUEST_CHANGES (fallback profile/title drift, unobservable refusal) -> r8 fix all three; next AR must be a family that is neither deepseek (builder) nor grok nor minimax (prior reviewers/verifier): codex or kimi
+BASE=userfork/main 74dde239c8 (PR #6 base commit)
+REPLAY=1
+MULTI=1
+FILES=hermes_cli/kanban_db_dispatch.py hermes_cli/kanban_review_contract.py scripts/review_independence.py plugins/review-independence/__init__.py
+FILE=hermes_cli/kanban_db_dispatch.py PRE=8ead0acc2812176894d3f9d8c570e8b14ccf9c224217d197a7e52b06374d59fb POST=f6a14599c7a24579ad1e3503164a0d567b37b71920e7511c9d5b0ef080855fd7
+FILE=hermes_cli/kanban_review_contract.py PRE=- POST=b963580369088fc7483c08ed59fb531f8d6c017faf3aa565a5f72470ec319ac1
+# Companion host-local files. review_independence.py is the canonical builder-family resolver
+# and is NOT a hermes-agent file, so `git apply` can never restore it; applying the dispatcher
+# unit without it makes every review card refuse. Both sides carry the same PRE/POST contract.
+SIDE=.hermes/scripts/review_independence.py
+SIDE_PRE=567b5f5fdd0c2b7e9f17db598f75873530ee888d33b47bf3a58730c1711653aa
+SIDE_POST=c042dfaddab4387492985e5b0440fa22160c0d18e50552b3f3d81df52e5ecfdb
+SIDE_FILE=review_independence.py
+SIDE=.hermes/plugins/review-independence/__init__.py
+SIDE_PRE=2f5a5fd21f7bd7df2c630ed716e07cb480cc5e68a9bbd0236b71b92f03e7c48c
+SIDE_POST=004aaba472c4df14946234702b5019cb355e165b7baffd99bde48bbff76b38c3
+SIDE_FILE=plugin___init__.py
+STATUS=AWAITING-AR
+EVIDENCE=AR r8 REQUEST_CHANGES (findings 1+2 HIGH, 3 MEDIUM, 4+5 disclosed) -> r8 closes 1,2,3 and re-pins 4. Verified on this head: repo test_sha5749_gate_import_failure.py 7/7, test_sha5749_review_gate_admission.py 6/6, test_sha5749_review_contract_parity.py 7/7; host suites 58/58 (review_independence 13, dispatch_admission 3, dispatch_lane 7, dispatch_gate_compat 4, gate_import_failure 7, r5 7, r6 9, parent 11). RED on the AR head ff67032a22 dispatcher 060f2dab: 3 failures (the profile fork, the AR:/RE-AR/AR-MM titles, the false refusal of an ordinary 'review' title). Live tree untouched.
+STAT=PR #6 r8: hermes_cli/kanban_db_dispatch.py + hermes_cli/kanban_review_contract.py (new) + tests/hermes_cli/test_sha5749_review_contract_parity.py (new) + the host-half bundle (gate 202062 B, plugin 4860 B, three host siblings 31614 B, eight host suites).
+AUTHOR=shagghiesuperstar <257622726+shagghiesuperstar@users.noreply.github.com>
+DATE=2026-12-03T16:10:00-06:00
+NOTE=Install target is the STOCK tree after `hermes update`, not today's live tree: PRE/POST above are the 74dde239c8 blob and the r8 blob, proven by applying this patch to a clean base checkout (patch -p1 rc 0, dispatcher sha256 lands on POST exactly, contract file appears at POST). The live tree currently carries other local patches (dispatcher 9052d2be, gate babc0311), so running `patch -p1` against the live tree today is NOT the install procedure and is not expected to apply; replay applies the series in order onto the post-update tree. If replay reports rejects, rebase the dispatcher hunk onto the measured PRE and re-pin PRE/POST here before replay. Entry stays HELD under held/ until an independent AR APPROVE.
+TESTS=test_sha5749_review_independence.py test_sha5749_dispatch_admission.py test_sha5749_dispatch_lane.py test_sha5749_dispatch_gate_compat.py test_sha5749_gate_import_failure.py test_sha5749_r5_admission_agreement.py test_sha5749_r6_shared_refusal.py test_sha5749_parent_findings.py
