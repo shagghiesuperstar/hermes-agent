@@ -1,94 +1,44 @@
 From 0f76c59f6a4e4d2bb7bd2e4a9a1c1e2f3d4c5b6a Mon Sep 17 00:00:00 2001
 From: shagghiesuperstar <257622726+shagghiesuperstar@users.noreply.github.com>
-Date: Wed, 2 Dec 2026 11:20:00 -0600
-Subject: [PATCH] fix(kanban): prove review independence from measured lineage and
- refuse unprovable review dispatch
+Date: Thu, 3 Dec 2026 16:10:00 -0600
+Subject: [PATCH] fix(kanban): refuse unprovable review dispatch, and classify a
+ review card identically when the gate cannot be imported (SHA-5749 r8)
 
-SHA-5749 r6. A review card could be grilled to a dead end (the builder token lived in the
-immutable tasks.body, which no worker can edit), and a review card could be dispatched onto
-the builder's own family (t_b07760c3 was created ready with a deepseek pin).
+A review card could be grilled to a dead end: the builder token lived only in the
+immutable tasks.body, which no worker can edit. This patch refuses, at claim time, a
+review card whose builder family cannot be proven from a durable machine-written source
+(measured implementation runs, an authorized builder_family metadata field, or a BUILDER
+task comment), and refuses a review card whose dispatch pin resolves to the builder's own
+family. Ordinary work is never refused.
 
-One authoritative resolver: measured implementation lineage (own implementation runs, each
-BUILDER-CARD, artifact-bound parents, the remote build ledger) is authoritative. The durable
-machine declaration (comment / authorized builder_family field) and then body prose are
-FALLBACK-ONLY, and a declaration that is not a supported family is not evidence. Dispatch
-admission refuses a review card whose builder cannot be proven, whose declaration is
-unsupported, whose reviewer engine (explicit pin, profile default, or fallback) cannot be
-resolved, or whose reachable reviewer family equals the builder family.
+When the gate FILE is absent the dispatcher fails open (stock behaviour). When it is
+PRESENT but cannot be imported, review cards are refused with the import error named and
+ordinary cards still dispatch. r8 closes the two ways that fallback was still wrong:
+its reviewer-profile set was a hand copy of 4 of the gate's 8 names, and its title
+predicate was \breview\b -- so a broken gate admitted verifier / meridian-warden /
+reverser / slophammer review cards and every 'AR:' / 'RE-AR' / 'AR-MM' title, while
+refusing ordinary cards whose titles merely said 'review'. The one definition now lives in
+hermes_cli/kanban_review_contract.py, a parity test fails if it drifts from the shipped
+gate, and review_admission_refused is reported by `hermes kanban dispatch` (text + --json),
+describe_suppression and the tick activity fields instead of being dropped silently.
 
-Ordinary work is never refused, including when the gate file is absent. A gate file that
-exists but cannot be imported refuses review cards only (r3 cached that failure as "no gate"
-and permitted them).
-
-r5: admission refuses on the same builder set the verdict refuses on (parents unioned in) and
-treats a non-empty lineage gap as a refusal even with a declared builder; a profile fallback
-chain is resolved even when the profile declares no default model.
-
-r6: admission refuses on exactly the verdict's refusal set (forbidden_families, so a pin the card
-text forbids is refused before work instead of admitted then blocked), and the verdict plugin
-counts a bound, measured, gap-free parent lineage as a known implementer so a legal
-cross-family review can file.
+r8 also makes this entry's pins honest: PRE/POST are the stock-base blob and the r8 blob,
+and COMMIT is the commit whose tree carries them.
 ---
+
 diff --git a/hermes_cli/kanban_db_dispatch.py b/hermes_cli/kanban_db_dispatch.py
+index 72a779c7c7..61529ee6c6 100644
 --- a/hermes_cli/kanban_db_dispatch.py
 +++ b/hermes_cli/kanban_db_dispatch.py
-@@ -8,7 +8,6 @@
- from __future__ import annotations
- 
- import contextlib
--import json
- import os
- import re
- import signal
-@@ -27,10 +26,7 @@
+@@ -26,6 +26,7 @@ from typing import Mapping
  from typing import Optional
  from typing import TYPE_CHECKING
  
--from hermes_cli import kanban_admission as _ka
++from hermes_cli import kanban_review_contract as _review_contract
  from hermes_cli.quiet_single_query import KANBAN_WORKER_EXIT_TRAILER
--from hermes_cli._startup_fast import project_root_str
--from hermes_cli.kanban_worker_log import open_task_worker_log as _open_worker_log
  
  if TYPE_CHECKING:
-     from hermes_cli.kanban_db import Task
-@@ -88,36 +84,7 @@
-     re.IGNORECASE,
- )
- 
--# --- LOCAL PATCH (merged-pr-guard, 2026-11-25; re-applied 2026-11-30) ---------
--# `hermes update` overwrites this file. Restore from
--# ~/.hermes/backups/merged-pr-guard-20261125/RESTORE.md after every update.
--# Without it, a card whose PR has already MERGED stays guarded as `active_pr`
--# for 24 h because its only escape is a profile-changing `assigned` event.
--_RESPAWN_GUARD_SETTLED_PR_CACHE = Path.home() / ".hermes" / "state" / "merged-prs.json"
--_RESPAWN_GUARD_PR_KEY_RE = re.compile(
--    r"github\.com/([\w.-]+)/([\w.-]+)/pull/(\d+)",
--    re.IGNORECASE,
--)
- 
--
--def _settled_pr_keys() -> set[str]:
--    """``owner/repo#n`` keys already MERGED or CLOSED, per the local cache.
--
--    Fails closed: an unreadable or missing cache returns an empty set, which
--    restores the original (guard-everything) behaviour.
--    """
--    try:
--        raw = json.loads(_RESPAWN_GUARD_SETTLED_PR_CACHE.read_text())
--        return {
--            str(k)
--            for k, v in raw.items()
--            if isinstance(v, dict) and v.get("state") in ("MERGED", "CLOSED")
--        }
--    except Exception:
--        return set()
--# --- END LOCAL PATCH ---------------------------------------------------------
--
--
- @dataclass
- class DispatchResult:
-     """Outcome of a single ``dispatch`` pass.
-@@ -171,6 +138,11 @@
+@@ -138,6 +139,11 @@ class DispatchResult:
      """``(task_id, reason)`` skipped by the respawn guard: ``"blocker_auth"``
      (quota/auth error — also auto-blocked), ``"recent_success"`` (completed run
      within guard window), ``"active_pr"`` (GitHub PR URL in a recent comment)."""
@@ -100,261 +50,22 @@ diff --git a/hermes_cli/kanban_db_dispatch.py b/hermes_cli/kanban_db_dispatch.py
      rate_limited: list[str] = field(default_factory=list)
      """Task ids whose workers bailed on a provider rate-limit / quota wall
      (EX_TEMPFAIL sentinel exit) and were released to ``ready`` WITHOUT counting
-@@ -178,67 +150,12 @@
-     skipped_locked: bool = False
-     """True when another process held the board's dispatch lock: this tick did
-     no DB writes; the lock holder is making progress on the same board."""
--    host_total: Optional[int] = None
--    """Host-wide slots held at the moment admission refused, from the one shared
--    definition (:mod:`hermes_cli.kanban_admission`)."""
--    host_cap: Optional[int] = None
--    """The host cap (``max_in_progress``) that ``host_total`` was compared against."""
--    review_reserved: list[str] = field(default_factory=list)
--    """Unclaimed ``review`` rows the review lane holds a slot back for. Reported
--    separately and NEVER added to ``host_total``: a review row must not be counted
--    as an occupant *and* as the held-back reservation."""
--    dead_claims: list[str] = field(default_factory=list)
--    """``running`` rows whose LAPSED claim this tick does not extend — worker gone or
--    wedged, so the reclaim phase requeues them. They hold no slot; charging them one
--    is the 2026-12-02 deadlock. A lapsed lease whose host-local worker is still alive
--    is NOT here: the kernel extends that claim and the row keeps its slot."""
--    capacity_reason: Optional[str] = None
--    """Why this tick spawned nothing, named. ``hermes kanban dispatch`` prints it
--    beside ``Spawned:`` so a zero is never an unattributed number."""
--    claim_lost: list[str] = field(default_factory=list)
--    """Task ids whose CAS claim was lost (reassigned/review-parked by another actor
--    after the gates passed, #147534). Not a guard and not a failure: nothing ran.
--    Counted so a ``Spawned: 0`` pass that lost every candidate to the CAS names
--    that instead of printing a bare zero."""
-     memory_pressure: Optional[str] = None
--    """Memory pressure that restricted this tick: ``critical`` (no new
--    workers), ``elevated`` (at most one), ``None`` (no restriction).
-+    """Memory pressure that restricted this tick: ``"critical"`` (no new
-+    workers), ``"elevated"`` (at most one), ``None`` (no restriction).
-     Reclaim/promotion bookkeeping still ran; deferred tasks stay queued."""
- 
--    def bucket_counts(self) -> dict[str, int]:
--        """Every bucket that can absorb a candidate task, as ``{name: count}``.
- 
--        The zero-spawn explanation reads this: a pass that spawned nothing but
--        dropped candidates somewhere must say WHERE, or the operator sees the
--        unattributed zero that SHA-5726 was filed about.
--        """
--        out: dict[str, int] = {}
--        if self.spawned:
--            out["spawned"] = len(self.spawned)
--        if self.claim_lost:
--            out["claim_lost"] = len(self.claim_lost)
--        if self.skipped_unassigned:
--            out["skipped_unassigned"] = len(self.skipped_unassigned)
--        if self.skipped_nonspawnable:
--            out["skipped_nonspawnable"] = len(self.skipped_nonspawnable)
--        if self.skipped_per_profile_capped:
--            out["skipped_per_profile_capped"] = len(self.skipped_per_profile_capped)
--        if self.respawn_guarded:
--            out["respawn_guarded"] = len(self.respawn_guarded)
--            for _task_id, reason in self.respawn_guarded:
--                key = f"respawn_guarded:{reason}"
--                out[key] = out.get(key, 0) + 1
--        if self.rate_limited:
--            out["rate_limited"] = len(self.rate_limited)
--        if self.auto_blocked:
--            out["auto_blocked"] = len(self.auto_blocked)
--        if self.skipped_locked:
--            out["skipped_locked"] = 1
--        if self.memory_pressure:
--            out[f"memory_pressure:{self.memory_pressure}"] = 1
--        return out
--
--
- def describe_suppression(results: Iterable[Optional[DispatchResult]]) -> str:
-     """One line naming why the tick(s) held ready work back, or ``""``.
- 
-@@ -258,8 +175,6 @@
+@@ -170,6 +176,11 @@ def describe_suppression(results: Iterable[Optional[DispatchResult]]) -> str:
              counts[reason] = counts.get(reason, 0) + 1
          if res.rate_limited:
              counts["rate_limited"] = counts.get("rate_limited", 0) + len(res.rate_limited)
--        if res.claim_lost:
--            counts["claim_lost"] = counts.get("claim_lost", 0) + len(res.claim_lost)
++        # SHA-5749 AR r8 finding 3: a refusal is work held back, not an idle tick.
++        if res.review_admission_refused:
++            counts["review_admission_refused"] = counts.get("review_admission_refused", 0) + len(
++                res.review_admission_refused
++            )
          if res.skipped_locked:
              counts["skipped_locked"] = counts.get("skipped_locked", 0) + 1
          if res.memory_pressure:
-@@ -1676,20 +1591,20 @@
-     # 1. Rate-limit cooldown — see docstring for why this precedes blocker_auth.
-     #    LATEST run only: a newer crash/completion supersedes the rate-limit run.
-     #    An infrastructure spawn refusal (#114720) shares the cooldown: the host
--    #    condition is not the card's (its text may still say 403), so it retries
--    #    forever, spaced, and reaches neither the breaker nor blocker_auth.
-+    #    condition is not the card's, so it retries forever, spaced, and never
-+    #    reaches the breaker.
-     rl_cooldown = _kb._resolve_rate_limit_cooldown_seconds()
-     latest_run = conn.execute(
-         "SELECT outcome, ended_at, metadata FROM task_runs "
-         "WHERE task_id = ? AND ended_at IS NOT NULL "
--        "ORDER BY ended_at DESC, id DESC LIMIT 1",  # runs end on whole seconds: the later insert wins a tie
-+        "ORDER BY ended_at DESC LIMIT 1",
-         (task_id,),
-     ).fetchone()
--    infrastructure = (latest_run is not None and latest_run["outcome"] == "spawn_failed"
--                      and bool(_kb._json_dict(latest_run["metadata"]).get("infrastructure")))
--    ended_at = _kb._to_epoch(latest_run["ended_at"]) if infrastructure else None
--    if rl_cooldown > 0 and ended_at is not None and (now - ended_at) < rl_cooldown:
--        return "infrastructure_cooldown"
-+    if latest_run is not None and latest_run["outcome"] == "spawn_failed":
-+        if rl_cooldown > 0 and _kb._json_dict(latest_run["metadata"]).get("infrastructure"):
-+            ended_at = _kb._to_epoch(latest_run["ended_at"])
-+            if ended_at is not None and (now - ended_at) < rl_cooldown:
-+                return "infrastructure_cooldown"
-     if latest_run is not None and latest_run["outcome"] == "rate_limited":
-         if rl_cooldown <= 0:
-             # Cooldown disabled — respawn immediately, skipping blocker_auth so
-@@ -1709,7 +1624,7 @@
-     # benign commands such as ``claude auth status`` (#117097).
-     err = _kb._lossy_text(row["last_failure_error"])
-     latest_outcome = latest_run["outcome"] if latest_run is not None else None
--    if err and latest_outcome != "crashed" and not infrastructure and _RESPAWN_BLOCKER_RE.search(err):
-+    if err and latest_outcome != "crashed" and _RESPAWN_BLOCKER_RE.search(err):
-         return "blocker_auth"
- 
-     # Review-lane spawns stop here: a recent completed run and a fresh PR URL
-@@ -1733,19 +1648,10 @@
-     #    now work on THAT PR — a closer or the implementer finishing it, not a
-     #    duplicate implementation (#111910). A crash/reclaim is not a handoff,
-     #    so the worker that opened the PR is still not re-spawned against it.
--    pr_rows = [(t, c) for t, c in _rows_since(conn, "task_comments", task_id, now - _RESPAWN_GUARD_PR_WINDOW,
--                                              cols=", body", unreadable=now)  # duplicate-PR risk: fail closed
--               if _RESPAWN_GUARD_PR_URL_RE.search(_kb._lossy_text(c["body"]) or "")]
--    if pr_rows:
--        pr_times = [t for t, _ in pr_rows]
--        # LOCAL PATCH: if every PR named in those comments has already settled
--        # (MERGED/CLOSED per the cache), this is not a duplicate-PR risk.
--        _settled = _settled_pr_keys()
--        if _settled:
--            _keys = {f"{o}/{r}#{n}" for _, c in pr_rows
--                     for o, r, n in _RESPAWN_GUARD_PR_KEY_RE.findall(_kb._lossy_text(c["body"]) or "")}
--            if _keys and _keys <= _settled:
--                return None
-+    pr_times = [t for t, c in _rows_since(conn, "task_comments", task_id, now - _RESPAWN_GUARD_PR_WINDOW,
-+                                          cols=", body", unreadable=now)  # duplicate-PR risk: fail closed
-+                if _RESPAWN_GUARD_PR_URL_RE.search(_kb._lossy_text(c["body"]) or "")]
-+    if pr_times:
-         # Strictly after: a same-second tie stays guarded (fail closed).
-         if any(_is_handoff_event(e["kind"], e["payload"]) for _, e in _rows_since(
-                 conn, "task_events", task_id, max(pr_times),
-@@ -1791,19 +1697,19 @@
- 
- 
- def _profile_exists_fn() -> Optional[Callable[[str], bool]]:
--    """``profile_exists_here``; ``None`` when unimportable and no allowlist is set (callers then trust the assignee).
-+    """``hermes_cli.profiles.profile_exists``, or ``None`` when it cannot be
-+    imported (local import avoids a cycle; callers fall back to trusting the
-+    assignee).
- 
--    With ``kanban.dispatch_profiles`` set (#110995) the predicate also requires the
--    assignee to be listed, fail-closed: a ``default`` card is only claimable by homes that
--    opted in, and a set allowlist whose gate cannot be built claims nothing (#147531)."""
-+    When ``kanban.dispatch_profiles`` is set (#110995) the returned predicate
-+    additionally requires the assignee to be listed, fail-closed — so a card
-+    assigned to ``default`` is only claimable by homes that opted into it.
-+    Foreign assignees land in the existing ``skipped_nonspawnable`` bucket.
-+    """
-     try:
--        from hermes_cli.profiles import normalize_profile_name
--        from hermes_cli.profiles_run_elsewhere import profile_exists_here as profile_exists
-+        from hermes_cli.profiles import normalize_profile_name, profile_exists
-     except Exception:
--        if _dispatch_profile_allowlist(str) is None:
--            return None
--        _kb._log.warning("kanban: hermes_cli.profiles unimportable — claiming no cards", exc_info=True)
--        return lambda _name: False
-+        return None
-     allowlist = _dispatch_profile_allowlist(normalize_profile_name)
-     if allowlist is None:
-         return profile_exists
-@@ -1831,24 +1737,24 @@
-           dispatch_profiles: ["sage", "researcher"]   # or "sage,researcher"
- 
-     Returns ``None`` only when the key is absent from the user config (upstream
--    behavior: any existing profile is claimable). A present value is fail-closed:
--    an empty list, ``null`` or a bare ``dispatch_profiles:`` claims nothing, and
--    so does a non-mapping ``kanban`` section (a bare ``kanban:`` is absent) or an
--    unreadable config (#113620, #147532) — the user layer is read without the
--    ``DEFAULT_CONFIG`` merge, whose ``None`` placeholder fakes the key's presence.
-+    behavior: any existing profile is claimable). A present value is
-+    fail-closed: an empty list, ``null`` or a bare ``dispatch_profiles:`` claims
-+    nothing. The user layer is read without the ``DEFAULT_CONFIG`` merge (whose
-+    ``None`` placeholder would make the key look present in every home), and a
-+    config read that raises also claims nothing — a corrupt config on a shared
-+    board must never widen this home's claim scope silently (#113620).
-     """
-     try:
-         from hermes_cli.config_effective import load_user_config_effective
--        kanban = (load_user_config_effective(fail_closed=True) or {}).get("kanban")
--        if kanban is not None and not isinstance(kanban, Mapping):
--            raise TypeError(f"the `kanban` section is {type(kanban).__name__}, not a mapping")
-+        kanban = (load_user_config_effective(fail_closed=True) or {}).get("kanban", {})
-     except Exception as exc:
-         _kb._log.warning(
--            "kanban: kanban.dispatch_profiles cannot be resolved (%s: %s) — this home claims no cards",
-+            "kanban: could not read kanban.dispatch_profiles (%s: %s) — "
-+            "this home claims no cards until the config is readable",
-             type(exc).__name__, exc,
-         )
-         return frozenset()
--    if "dispatch_profiles" not in (kanban or {}):
-+    if not isinstance(kanban, Mapping) or "dispatch_profiles" not in kanban:
-         return None
-     raw = kanban["dispatch_profiles"]
-     if raw is None or (isinstance(raw, str) and not raw.strip()):
-@@ -1868,14 +1774,15 @@
- 
- 
- def dispatch_profile_allowlist_summary() -> str:
--    """What this home may claim, for ``hermes kanban diagnostics`` (#113620): ``any``
--    (key absent; also when profiles cannot import, as the gate then stays open too),
--    the sorted allowed names, or ``none (fail-closed: ...)``, as `_profile_exists_fn`."""
-+    """Human-readable resolution of ``kanban.dispatch_profiles`` for this home.
-+
-+    Surfaced by ``hermes kanban diagnostics`` so an operator on a shared board
-+    can see what a home believes it may claim (#113620): ``any`` (key absent),
-+    the sorted allowed names, or ``none (fail-closed: ...)``.
-+    """
-     try:
-         from hermes_cli.profiles import normalize_profile_name
-     except Exception as exc:
--        if _dispatch_profile_allowlist(str) is None:
--            return "any"
-         return f"none (fail-closed: profiles unavailable: {exc})"
-     allowlist = _dispatch_profile_allowlist(normalize_profile_name)
-     if allowlist is None:
-@@ -1906,7 +1813,7 @@
- 
-     Lets health telemetry tell "stuck" (``0 spawned`` with spawnable work) from
-     "correctly idle" (only control-plane lanes waiting on ``claim_task``). Falls
--    back to "any assigned" when profiles cannot import and no allowlist is set.
-+    back to "any assigned" when ``profile_exists`` is unimportable.
-     """
-     return _has_spawnable(conn, "ready")
- 
-@@ -2026,12 +1933,6 @@
-     this a derived cap of N gets multiplied by the number of active boards.
-     Boards are matched by resolved DB path, so ``HERMES_KANBAN_DB`` (pins every
-     board to one file) yields 0. Fails open per board.
--
--    NOT the admission census (card t_4360e19e): this counts raw ``running`` rows, so
--    it charges a dead claim as a slot. The gate uses
--    ``kanban_admission.holders_other_boards``, which applies the shared predicate --
--    including that a lapsed claim whose host-local worker is still alive HOLDS its
--    slot. Kept for callers that want the raw walk; do not gate on it.
-     """
-     try:
-         current_path = str(_kb.kanban_db_path(board=board).expanduser().resolve())
-@@ -2151,8 +2052,196 @@
+@@ -2049,6 +2060,193 @@ def _call_spawn_fn(spawn_fn, task: Task, workspace: str, board: Optional[str]) -
          return spawn_fn(task, workspace)
-     except (TypeError, ValueError):
-         return spawn_fn(task, workspace)
-+
-+
+ 
+ 
 +_UNSET = object()
 +_REVIEW_GATE = _UNSET
 +
@@ -383,24 +94,21 @@ diff --git a/hermes_cli/kanban_db_dispatch.py b/hermes_cli/kanban_db_dispatch.py
 +
 +
 +# Fallback-only. Used ONLY when the gate file exists and cannot be imported, so the
-+# dispatcher has no `_REVIEWER_PROFILES` / `is_review_title` to ask. These values never
-+# permit anything: they only decide whether a card looks like a review, and a review card
-+# is then REFUSED because its independence cannot be proven. Ordinary work cannot match
-+# them (a work title and a worker profile match neither).
-+_FALLBACK_REVIEWER_PROFILES = frozenset({"redcell", "adversary", "reviewer", "critic"})
-+_FALLBACK_REVIEW_TITLE_RE = re.compile(r"(\[ar\]|\bar[- ]?verify\b|\breview\b)", re.I)
-+
-+
++# dispatcher has no `_REVIEWER_PROFILES` / `is_review_title` to ask. The definition comes
++# from `hermes_cli.kanban_review_contract`, which the SHIPPED gate is parity-tested against
++# (`tests/hermes_cli/test_sha5749_review_contract_parity.py`). A hand-copied fallback
++# drifted once already -- 4 of the gate's 8 reviewer profiles and a `\breview\b` title
++# regex -- so a broken gate admitted review cards for `verifier`/`meridian-warden`/
++# `reverser`/`slophammer` and every `AR:`/`RE-AR`/`AR-MM` title, while refusing ordinary
++# cards whose titles merely said "review", SHA-5749's own included (AR r8 findings 1+2).
 +def _looks_like_review_row(title: str, assignee: str) -> bool:
-+    """Conservative review-card test for the broken-gate fallback (refuse-only)."""
-+    if (assignee or "").strip().lower() in _FALLBACK_REVIEWER_PROFILES:
-+        return True
-+    return bool(_FALLBACK_REVIEW_TITLE_RE.search(title or ""))
++    """The gate's own review-card test, available even when the gate cannot be imported."""
++    return _review_contract.looks_like_review(title, assignee)
 +
 +
 +def _review_gate_module():
 +    """Host-local review-independence gate (SHA-5749), loaded best-effort.
- 
++
 +    review_independence.py is the canonical builder-family resolver; loading it keeps one
 +    family map instead of a fork that drifts. Absent -> None (fail open: a stock
 +    hermes-agent tree has no gate and still dispatches exactly as before). Present but
@@ -422,7 +130,7 @@ diff --git a/hermes_cli/kanban_db_dispatch.py b/hermes_cli/kanban_db_dispatch.py
 +    except Exception as exc:  # noqa: BLE001 - the failure itself is the signal
 +        _REVIEW_GATE = _GateImportFailure(path, exc)
 +    return _REVIEW_GATE
- 
++
 +
 +def _reviewer_assignee(gate, assignee: str) -> bool:
 +    """Is this row assigned to a reviewer profile? The gate's OWN set, never a fork."""
@@ -459,6 +167,8 @@ diff --git a/hermes_cli/kanban_db_dispatch.py b/hermes_cli/kanban_db_dispatch.py
 +    None and the card spawns exactly as it did before this patch.
 +
 +    Fail-closed applies to REVIEW cards only:
++      * the gate file exists but cannot be imported -> the loader returns
++        `_GateImportFailure`, and a review card is refused with the import error named;
 +      * gate predates SHA-5749 (no review_claim_refusal) -> refuse, naming the gate path;
 +      * gate raises -> refuse, naming the exception;
 +      * the task row cannot be read -> refuse only when the assignee is a reviewer.
@@ -474,7 +184,7 @@ diff --git a/hermes_cli/kanban_db_dispatch.py b/hermes_cli/kanban_db_dispatch.py
 +                "SELECT id, title, body, assignee FROM tasks WHERE id = ?", (task_id,)
 +            ).fetchone()
 +        except Exception as exc:
-+            if (assignee or "").strip().lower() in _FALLBACK_REVIEWER_PROFILES:
++            if _review_contract.is_reviewer_profile(assignee):
 +                return (
 +                    f"REVIEW-INDEPENDENCE: the review gate at {gate.path} failed to import "
 +                    f"({gate.error}) AND the task row could not be read "
@@ -546,12 +256,10 @@ diff --git a/hermes_cli/kanban_db_dispatch.py b/hermes_cli/kanban_db_dispatch.py
  def _dispatch_lane_task(
      conn: sqlite3.Connection,
      row: sqlite3.Row,
-@@ -2214,6 +2303,26 @@
-         if not dry_run:
-             with _kb.write_txn(conn):
+@@ -2112,6 +2310,26 @@ def _dispatch_lane_task(
                  _kb._append_event(conn, task_id, "respawn_guarded", {"reason": guard_reason})
-+        return False
-+
+         return False
+ 
 +    # SHA-5749: never spawn a card that the review gate can only dead-end. Refusing
 +    # here is the claim-time gate; without it the run reviews, then dead-ends waiting
 +    # for a builder token no worker can write. Every lane is checked because a review
@@ -570,402 +278,74 @@ diff --git a/hermes_cli/kanban_db_dispatch.py b/hermes_cli/kanban_db_dispatch.py
 +                        or last["payload"] != payload):
 +                    _kb._append_event(conn, task_id, "review_admission_refused",
 +                                      {"reason": admission})
-         return False
- 
-     def _count_spawn(name: str) -> None:
-@@ -2226,13 +2335,9 @@
-         result.spawned.append((task_id, assignee, ""))
-         _count_spawn(assignee)
-         return True
--    claim = _kb.claim_review_task if lane == "review" else _kb.claim_task  # reassigned since the gates: CAS loses (#147534)
--    claimed = claim(conn, task_id, ttl_seconds=ttl_seconds, expect_assignee=assignee)
-+    claim = _kb.claim_review_task if lane == "review" else _kb.claim_task
-+    claimed = claim(conn, task_id, ttl_seconds=ttl_seconds)
-     if claimed is None:
--        # Counted, not swallowed: the gates said "spawn this", the CAS said "someone else
--        # owns it now". Without this the pass prints a bare Spawned: 0 with no reason
--        # anywhere -- the shape SHA-5726 was filed about (reviewer round 2, MEDIUM-a).
--        result.claim_lost.append(task_id)
-         return False
-     try:
-         resolved_branch_name = None
-@@ -2268,12 +2373,11 @@
-         _count_spawn(claimed.assignee)
-         return True
-     except Exception as exc:
--        from hermes_cli.kanban_worker_preflight import ProfileConfigUnavailable
-         from tools.process_registry import RestartSafeScopeUnavailable
- 
--        # The host refused the spawn (no restart-safe scope) or the config backend could not serve
--        # the profile: nothing about the card ran, so it must not spend its retry budget (#114720).
--        infrastructure = isinstance(exc, (RestartSafeScopeUnavailable, ProfileConfigUnavailable))
-+        # The host refused the spawn (no restart-safe scope): nothing about the
-+        # card ran, so it must not spend the card's retry budget (#114720).
-+        infrastructure = isinstance(exc, RestartSafeScopeUnavailable)
-         if infrastructure:
-             _kb._log.warning("kanban dispatcher: spawn of %s deferred, host cannot place the worker: %s", claimed.id, exc)
-         if _record_task_failure(
-@@ -2285,6 +2389,37 @@
-         return False
- 
- 
-+def _apply_default_assignee(
-+    conn: sqlite3.Connection, task_id: str, assignee: str, *, dry_run: bool,
-+) -> bool:
-+    """Persist ``kanban.default_assignee`` on an unassigned ready row.
-+
-+    Mutating the row keeps board state honest: the task is legitimately owned
-+    by the default, not "unassigned but secretly routed". ``dry_run`` reports
-+    without writing. Returns False when the write failed.
-+    """
-+    if dry_run:
-+        return True
-+    try:
-+        with _kb.write_txn(conn):
-+            conn.execute(
-+                "UPDATE tasks SET assignee = ? WHERE id = ? "
-+                "AND (assignee IS NULL OR assignee = '')",
-+                (assignee, task_id),
-+            )
-+            _kb._append_event(
-+                conn, task_id, "assigned",
-+                {"assignee": assignee, "source": "kanban.default_assignee"},
-+            )
-+    except Exception:
-+        _kb._log.debug(
-+            "kanban dispatch: failed to apply default_assignee=%r to task %s",
-+            assignee, task_id, exc_info=True,
-+        )
 +        return False
-+    return True
++
+     def _count_spawn(name: str) -> None:
+         # Later rows in this tick respect the per-profile cap; subsequent
+         # ticks re-query from the DB.
+diff --git a/hermes_cli/kanban_review_contract.py b/hermes_cli/kanban_review_contract.py
+new file mode 100644
+index 0000000000..8773fc6ca3
+--- /dev/null
++++ b/hermes_cli/kanban_review_contract.py
+@@ -0,0 +1,57 @@
++"""Canonical "is this card a review?" contract, shared by dispatch and the review gate.
++
++SHA-5749 AR r8 (findings 1+2): the dispatcher must classify a card as a review even when
++the host gate file exists but cannot be imported, because that is exactly when admission
++has to fail closed for reviews and stay open for ordinary work. The r7 fallback hand-copied
++the gate's reviewer-profile set (4 of its 8 names) and invented its own title regex
++(``\\breview\\b``), so a broken gate admitted review cards for ``verifier`` /
++``meridian-warden`` / ``reverser`` / ``slophammer`` and every ``AR:`` / ``RE-AR`` / ``AR-MM``
++title, while refusing ordinary cards whose titles merely said "review" -- including
++SHA-5749's own card.
++
++One definition, two readers: this module is the fallback's source, and
++``tests/hermes_cli/test_sha5749_review_contract_parity.py`` loads the SHIPPED gate
++(``host-patches/sha5749-review-independence/review_independence.py``) and fails the suite
++if the gate's own set or title predicate ever drifts from this one. Prose said "never a
++fork" and the fork still shipped; the parity test is the mechanical check.
++
++Do not widen the title predicate to a bare word: a builder card may legitimately contain
++"review" in its title (SHA-5749's own does). Review titles are the ones the gate recognises.
++"""
++
++from __future__ import annotations
++
++import re
++
++# The gate's complete reviewer-profile set (review_independence._REVIEWER_PROFILES).
++REVIEWER_PROFILES = frozenset({
++    "redcell",
++    "adversary",
++    "reviewer",
++    "critic",
++    "verifier",
++    "reverser",
++    "slophammer",
++    "meridian-warden",
++})
++
++# The gate's review-title predicate: a leading [AR / AR / RE-AR token, plus the two
++# fleet title idioms that carry the token later ("AR-VERIFY ...", "AR-MM ...").
++REVIEW_TITLE_RE = re.compile(r"^\s*\[?(?:RE-)?AR\b", re.IGNORECASE)
++REVIEW_TITLE_MARKERS = ("ar-verify", "ar-mm")
 +
 +
- def _run_reclaim_phase(
-     conn: sqlite3.Connection,
-     result: DispatchResult,
-@@ -2331,66 +2466,18 @@
-     # board call (kanban_complete/kanban_block/kanban_request_review) or the TTL reclaims them.
-     running_count = 0
-     spawn_budget: Optional[int] = None
--    census = None
-     if max_spawn is not None or max_in_progress is not None:
--        # ONE definition of "a slot is held" (:mod:`hermes_cli.kanban_admission`),
--        # shared with host_cap_preflight.py so the two instruments cannot disagree:
--        # a running row holds a slot unless this tick's reclaim RELEASES its claim.
--        # A lapsed lease is NOT automatically free — a host-local worker whose PID
--        # is still alive gets the claim EXTENDED (kanban_db.py:2714-2723), so
--        # reading the lapsed lease as empty would admit a second spawn beside a
--        # live worker. This runs AFTER _run_reclaim_phase, so the preflight reads
--        # the SAME predicate out-of-band, pre-sweep, and gets the same number.
--        census = _ka.classify(conn)
--        running_count = census.total
-+        running_count = count_running_tasks(conn)
- 
-     # Both ready and review loops consume from the same budget.
-     if max_spawn is not None:
-         if running_count >= max_spawn:
--            result.capacity_reason = (
--                f"--max {max_spawn}: this board is already running {running_count} "
--                "(live claims); a --max below the running count can never admit a new worker"
--            )
-             return False, None
-         spawn_budget = max_spawn - running_count
- 
-     if max_in_progress is not None:
--        # The OTHER-board term comes from the same population as the preflight's sweep
--        # (kanban_admission.db_targets), not from list_boards(): a board DB with no
--        # board.json still holds live runs. Two populations was reviewer round 2's
--        # HIGH -- preflight 13 targets vs 7 registry boards, same rows, 4 vs 2.
--        try:
--            own_db = _kb.kanban_db_path(board=board)
--        except Exception:
--            own_db = None
--        other, report = _ka.host_census(own_db=own_db)
--        if other.unreadable:
--            # Fail closed, like the preflight's "board sweep incomplete". Admitting work on
--            # a total that cannot see every board is claiming provable headroom without proof.
--            result.host_total = _ka.merge(census, other).total
--            result.host_cap = max_in_progress
--            result.capacity_reason = (
--                "board sweep incomplete: " + "; ".join(report["errors"][:3])
--                + f" -- host_total={result.host_total} is a LOWER BOUND, holding"
--            )
--            return False, None
--        host = _ka.merge(census, other)
--        total_running = host.total
-+        total_running = running_count + count_running_tasks_other_boards(board)
-         if total_running >= max_in_progress:
--            # Name the hold. A bare "spawned nothing" is what made the 2026-12-02
--            # admission deadlock read as a mystery for 36 minutes.
--            result.host_total = total_running
--            result.host_cap = max_in_progress
--            result.review_reserved = list(host.reservations)
--            result.dead_claims = list(host.dead)
--            result.capacity_reason = _ka.hold_reason(
--                total=total_running,
--                cap=max_in_progress,
--                reservations=host.reservations,
--                dead=host.dead,
--                extended=host.extended,
--                extra="review lane is funded from the ready budget, never above the cap",
--            )
-             return False, None
-         remaining = max_in_progress - total_running
-         if spawn_budget is None or spawn_budget > remaining:
-@@ -2437,7 +2524,7 @@
- ) -> bool:
-     """Mirror review dispatch gates before reserving ready-lane capacity.
- 
--    Unimportable profiles fail open only when no allowlist is set. A
-+    Unavailable profile metadata retains the historic fail-open behavior. A
-     review row that :func:`_dispatch_lane_task` would refuse this tick — its
-     assignee already at the per-profile cap, or respawn-guarded — cannot
-     consume the reservation, so it must not withhold capacity from an
-@@ -2464,9 +2551,9 @@
-     """``kanban.default_assignee`` when it names a real profile this home may
-     claim (``kanban.dispatch_profiles`` gated, same predicate as the spawn
-     gate). Otherwise ``None`` so an unassigned shared-board card is never
--    written to. Profiles unimportable: trust the config if no allowlist is set
--    (the downstream check still buckets a missing profile as nonspawnable),
--    else ``None`` — the fail-closed gate claims nothing (#147531)."""
-+    written to. When the profiles module isn't importable trust the
-+    operator's config: the downstream check still buckets a missing profile
-+    as nonspawnable."""
-     name = (default_assignee or "").strip() or None
-     if name:
-         profile_exists = _profile_exists_fn()
-@@ -2555,9 +2642,15 @@
-             break
-         row_assignee = row["assignee"]
-         if not row_assignee:
--            row_assignee = _kbda.fill_default_assignee(conn, row["id"], default_assignee, result, dry_run=dry_run)
--            if not row_assignee:
-+            # Honour kanban.default_assignee so an unassigned task doesn't
-+            # park in 'ready' forever.
-+            if not default_assignee or not _apply_default_assignee(
-+                conn, row["id"], default_assignee, dry_run=dry_run,
-+            ):
-+                result.skipped_unassigned.append(row["id"])
-                 continue
-+            row_assignee = default_assignee
-+            result.auto_assigned_default.append(row["id"])
-         if _dispatch_lane_task(conn, row, row_assignee, result, lane="ready", **lane_kwargs):
-             spawned += 1
- 
-@@ -2573,14 +2666,6 @@
-             continue
-         if _dispatch_lane_task(conn, row, row["assignee"], result, lane="review", **lane_kwargs):
-             spawned += 1
--    if spawned == 0 and not result.capacity_reason:
--        # Never an unattributed zero: every bucket that could have absorbed a candidate
--        # is named here, so "Spawned: 0" always says WHERE the work went (SHA-5726).
--        buckets = result.bucket_counts()
--        named = ", ".join(f"{k}={v}" for k, v in sorted(buckets.items()) if k != "spawned")
--        result.capacity_reason = (
--            f"no spawn this tick: {named}" if named else "no spawnable task was offered this tick"
--        )
-     return result
- 
- 
-@@ -2722,9 +2807,9 @@
- 
- 
- @contextlib.contextmanager
--def _worker_profile_scope(hermes_home: str):
--    """Bind an assigned profile's whole runtime scope (home, secrets, terminal policy) for one
--    dispatch-side read or spawn-env build.
-+def _worker_profile_scope(hermes_home: str, *, bind_home: bool = True):
-+    """Bind an assigned profile's runtime scope (secrets + terminal policy, optionally home) for
-+    one dispatch-side read or spawn-env build.
- 
-     The dispatcher runs detached from any turn, so nothing binds a profile for it: ``load_config``,
-     the toolset probes' ``get_secret`` reads and ``build_subprocess_env``'s passthrough resolution
-@@ -2732,18 +2817,39 @@
-     previously conditional on ``is_multiplex_active()``, so on a single-profile host a worker for
-     profile B was built entirely from the dispatcher's own environment.
- 
--    Home, secrets and terminal policy always move together: the spawned child only submits the
--    claim to the assignee's own gateway, which runs the turn (and, if the child starts it, gets
--    the assignee's own secrets from ``served_profile_child_env``).
-+    ``bind_home=False`` for the spawn-env build: which variables may cross into a child is the
-+    DISPATCHER's ``terminal.env_passthrough`` policy (#109494, read through the home override) —
-+    only their VALUES come from the assignee's scope, so that branch binds the secret scope alone.
-+    Toolset resolution binds the home and the terminal policy, as it always has.
- 
-     The secret mapping is never widened: a profile that is not this process's own home gets its own
-     ``.env`` + external sources ONLY, while the launch home keeps its established
-     env-over-``.env`` precedence (``launch_secret_scope``) so systemd / ``op run`` injection still
-     resolves for a standalone dispatcher.
-     """
--    from agent.runtime_scope import bind_profile_scope
--    with bind_profile_scope(hermes_home, hydrate_secrets=False):
-+    from agent.secret_scope import build_profile_secret_scope, reset_secret_scope, set_secret_scope
-+    from hermes_constants import get_process_hermes_home, reset_hermes_home_override, set_hermes_home_override
-+    from tools.terminal_scope import install_profile_terminal_scope, reset_terminal_scope
-+    from tui_gateway.launch_profile_policy import launch_secret_scope, launch_terminal_env
-+
-+    home = Path(hermes_home)
-+    is_launch_home = str(home.resolve()) == str(Path(get_process_hermes_home()).resolve())
-+    home_token = secret_token = terminal_token = None
-+    try:
-+        home_token = set_hermes_home_override(str(home)) if bind_home else None
-+        secret_token = set_secret_scope(
-+            launch_secret_scope(home) if is_launch_home else build_profile_secret_scope(home),
-+            profile_home=None if is_launch_home else str(home))
-+        terminal_token = install_profile_terminal_scope(
-+            home, env_overlay=launch_terminal_env() if is_launch_home else None) if bind_home else None
-         yield
-+    finally:
-+        if terminal_token is not None:
-+            reset_terminal_scope(terminal_token)
-+        if secret_token is not None:
-+            reset_secret_scope(secret_token)
-+        if home_token is not None:
-+            reset_hermes_home_override(home_token)
- 
- 
- def _resolve_worker_cli_toolsets(hermes_home: Optional[str]) -> Optional[list[str]]:
-@@ -2780,22 +2886,22 @@
-     """Reclaim pre-tag worker rows in state.db so they leave the session lists.
- 
-     Best-effort: the durable gate is ``state_meta`` in
--    ``retag_worker_sessions``; the in-process set avoids reopening
-+    ``retag_kanban_worker_sessions``; the in-process set avoids reopening
-     state.db on every spawn. A tick must never fail because a session DB was
-     busy or missing.
-     """
-     if workspaces_root_path in _retagged_workspace_roots:
-         return
-     try:
--        from persistence_assembly import open_persistence, profile_scope
-+        from hermes_state_registry import acquire, release_or_close
- 
--        # Inside the gateway the dispatcher shares the process's store for the profile, not one more
--        # writer connection on the same state.db (#100896).
--        store = open_persistence(profile_scope())
-+        # Inside the gateway the dispatcher shares the process's registry handle; a bare
-+        # SessionDB() here was one more writer connection on the same state.db (#100896).
-+        db = acquire()
-         try:
--            store.sessions.retag_worker_sessions(workspaces_root_path)
-+            db.retag_kanban_worker_sessions(workspaces_root_path)
-         finally:
--            store.close()
-+            release_or_close(db)
-         _retagged_workspace_roots.add(workspaces_root_path)
-     except Exception as exc:
-         _kb._log.debug("kanban worker: legacy session retag skipped (%s)", exc)
-@@ -2807,6 +2913,19 @@
-     return [sys.executable, "-m", "hermes_cli.kanban_worker_client"]
- 
- 
-+def _open_worker_log(task: Task, board: Optional[str]):
-+    """Append-mode per-task log (a re-run on unblock appends, never overwrites),
-+    rotated first. Anchored at the board root (not the shared kanban root) so
-+    `hermes kanban log` reads its own file and boards sharing task ids don't
-+    collide."""
-+    log_dir = _kb.worker_logs_dir(board=board)
-+    log_dir.mkdir(parents=True, exist_ok=True)
-+    log_path = log_dir / f"{task.id}.log"
-+    from hermes_cli.kanban_worker_log import rotate_worker_log, worker_log_rotation_config
-+    rotate_worker_log(log_path, *worker_log_rotation_config())
-+    return open(log_path, "ab")
++def is_review_title(title: str) -> bool:
++    low = (title or "").lower()
++    return bool(REVIEW_TITLE_RE.search(title or "")) or any(
++        marker in low for marker in REVIEW_TITLE_MARKERS
++    )
 +
 +
- def _restart_safe_worker_argv(task: Task, command: list[str]) -> list[str]:
-     """Wrap a systemd-hosted dispatcher's worker in the shared restart-safe scope.
- 
-@@ -2846,7 +2965,7 @@
- 
- 
- def _default_spawn(task: Task, workspace: str, *, board: Optional[str] = None) -> Optional[int]:
--    """Fire-and-forget worker client (``-m hermes_cli.kanban_worker_client``) for the claim.
-+    """Fire-and-forget ``hermes -p <profile> chat -q ...`` subprocess.
- 
-     Returns the child's PID so the dispatcher can detect crashes before the
-     claim TTL expires; completion is still observed via the worker's own
-@@ -2856,16 +2975,13 @@
-     """
-     if not task.assignee:
-         raise ValueError(f"task {task.id} has no assignee")
--    from hermes_cli.kanban_worker_preflight import refuse_unresolved_model
--    refuse_unresolved_model(task, workspace, board)  # raises before a worker exists when no model can
- 
-     from hermes_cli.profiles import normalize_profile_name, resolve_profile_env
- 
-     profile_arg = normalize_profile_name(task.assignee)
- 
-     from agent.secret_scope import is_multiplex_active
--    from hermes_cli.kanban_worker_env import worker_client_env
--    from tools.environments.local import _is_routed_home, build_subprocess_env
-+    from tools.environments.local import _is_routed_home, build_subprocess_env, strip_launch_profile_env
- 
-     try:
-         profile_home = resolve_profile_env(profile_arg)
-@@ -2881,17 +2997,13 @@
-     routed = bool(profile_home) and _is_routed_home(profile_home)
-     # build_subprocess_env's secret scrub resolves terminal.env_passthrough vars through get_secret(),
-     # which without a bound scope reads the LAUNCH profile's ambient environment for a worker spawned
--    # on B's behalf (and raises under multiplex) — so bind B's whole scope around the build.
--    with (_worker_profile_scope(profile_home) if profile_home
-+    # on B's behalf (and raises under multiplex) — so bind B's secret scope around the build.
-+    with (_worker_profile_scope(profile_home, bind_home=False) if profile_home
-           else contextlib.nullcontext()):
-         env = build_subprocess_env(
-             scrub_secrets=is_multiplex_active() or routed,
-             inherit_profile_home=True,
-         )
--    # For another profile, host plumbing only: a gateway the client cold-starts gets this env plus the
--    # assignee's secrets, which replace values but never remove one (kanban_worker_env).
--    if routed:
--        env = worker_client_env(env, profile_home)
-     # The dispatcher is detached from every conversation; its worker must never
-     # inherit routing mirrored by a previous gateway turn.
-     from gateway.session_context import _VAR_MAP
-@@ -2904,6 +3016,9 @@
-     # hermes_constants is imported.
-     if profile_home:
-         env["HERMES_HOME"] = profile_home
-+        # A multiplexer dispatching for another profile must not hand it the launch
-+        # profile's .env settings / TERMINAL_* policy — a standalone dispatcher never would.
-+        strip_launch_profile_env(env, profile_home)
-     if task.tenant:
-         env["HERMES_TENANT"] = task.tenant
-     env["HERMES_KANBAN_TASK"] = task.id
-@@ -2950,18 +3065,21 @@
-     # kanban_comment reads HERMES_PROFILE for its default author; `-p` alone
-     # doesn't set the env var.
-     env["HERMES_PROFILE"] = profile_arg
--    # This is the grant boundary: the dispatcher assigned this new worker's task. HERMES_TUI: older
--    # hermes builds on PATH predate `--cli`'s precedence.
-+    # This is the grant boundary: the dispatcher assigned this new worker's task.
-     from agent.delegation_context import DELEGATED_CHILD_ENV_MARKER
-     env.pop(DELEGATED_CHILD_ENV_MARKER, None)
-+    # `--cli` is the highest-precedence TUI override; dropping HERMES_TUI covers
-+    # older hermes builds on PATH that predate the flag's precedence.
-     env.pop("HERMES_TUI", None)
- 
-     cmd = _worker_argv(task, profile_arg, env.get("HERMES_HOME"))
--    # The worker is `-m hermes_cli.kanban_worker_client` with no console-script bootstrap, and the scrub
--    # above strips our PYTHONPATH entries, so a PYTHONPATH-launched dispatcher's child died on
--    # `No module named 'hermes_cli'` (#112729). Pinned last, after every other env decision.
-+    # The worker is `-m hermes_cli.kanban_worker_client`: Hermes itself, with no console-script
-+    # bootstrap. The routed-profile scrub above strips Hermes-owned PYTHONPATH entries (user
-+    # children must not see our tree), so a PYTHONPATH-launched dispatcher spawned a child that
-+    # died on `No module named 'hermes_cli'` before it ever reached the owner. Same pin as cron's
-+    # external worker (#112729): applied to the sanitized env, after every other decision stands.
-     from cron.scheduler_worker_env import pin_hermes_tree_on_pythonpath
--    env = pin_hermes_tree_on_pythonpath(env, Path(project_root_str()))
-+    env = pin_hermes_tree_on_pythonpath(env, Path(__file__).resolve().parent.parent)
-     # A worker spawned by a managed systemd gateway must leave the gateway's
-     # cgroup before startup; otherwise restarting the service kills the worker
-     # that is performing the handoff.
-@@ -3056,5 +3174,4 @@
- # module is fully populated before ``kanban_db`` imports from it.
- from hermes_cli import kanban_db as _kb
- from hermes_cli import kanban_db_connect as _kbc
--from hermes_cli import kanban_db_default_assignee as _kbda
- from hermes_cli import kanban_db_workspace as _kbw
++def is_reviewer_profile(assignee: str) -> bool:
++    return (assignee or "").strip().lower() in REVIEWER_PROFILES
++
++
++def looks_like_review(title: str, assignee: str) -> bool:
++    """True when a row is a review card by the same rules the gate applies."""
++    return is_reviewer_profile(assignee) or is_review_title(title)
 diff --git a/scripts/review_independence.py b/scripts/review_independence.py
 --- a/scripts/review_independence.py
 +++ b/scripts/review_independence.py
