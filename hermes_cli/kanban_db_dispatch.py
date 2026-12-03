@@ -2065,28 +2065,61 @@ def _review_gate_path() -> str:
     )
 
 
+class _GateImportFailure:
+    """The gate FILE exists but could not be imported.
+
+    SHA-5749 AR F5: r3 cached a bare ``None`` here, which is indistinguishable from "this
+    host has no gate". A broken present gate then PERMITTED every review card -- the one
+    case where the safety gate must not fail open -- because ``_review_admission_refusal``
+    returned early on ``gate is None``. The two states are different: absent = optional
+    integration this tree does not ship (fail open, stock behaviour); present+broken = a
+    guard that is supposed to answer and does not (fail closed for review cards only).
+    """
+
+    def __init__(self, path: str, error: BaseException):
+        self.path = path
+        self.error = f"{type(error).__name__}: {error}"
+
+
+# Fallback-only. Used ONLY when the gate file exists and cannot be imported, so the
+# dispatcher has no `_REVIEWER_PROFILES` / `is_review_title` to ask. These values never
+# permit anything: they only decide whether a card looks like a review, and a review card
+# is then REFUSED because its independence cannot be proven. Ordinary work cannot match
+# them (a work title and a worker profile match neither).
+_FALLBACK_REVIEWER_PROFILES = frozenset({"redcell", "adversary", "reviewer", "critic"})
+_FALLBACK_REVIEW_TITLE_RE = re.compile(r"(\[ar\]|\bar[- ]?verify\b|\breview\b)", re.I)
+
+
+def _looks_like_review_row(title: str, assignee: str) -> bool:
+    """Conservative review-card test for the broken-gate fallback (refuse-only)."""
+    if (assignee or "").strip().lower() in _FALLBACK_REVIEWER_PROFILES:
+        return True
+    return bool(_FALLBACK_REVIEW_TITLE_RE.search(title or ""))
+
+
 def _review_gate_module():
     """Host-local review-independence gate (SHA-5749), loaded best-effort.
 
     review_independence.py is the canonical builder-family resolver; loading it keeps one
-    family map instead of a fork that drifts. Absent/unimportable -> None (fail open), so
-    a stock hermes-agent tree still dispatches exactly as before.
+    family map instead of a fork that drifts. Absent -> None (fail open: a stock
+    hermes-agent tree has no gate and still dispatches exactly as before). Present but
+    unimportable -> `_GateImportFailure`, which refuses REVIEW cards only (AR F5).
     """
     global _REVIEW_GATE
     if _REVIEW_GATE is not _UNSET:
         return _REVIEW_GATE
+    path = _review_gate_path()
+    if not os.path.exists(path):
+        _REVIEW_GATE = None
+        return None
     try:
         import importlib.util
-        path = _review_gate_path()
-        if not os.path.exists(path):
-            _REVIEW_GATE = None
-            return None
         spec = importlib.util.spec_from_file_location("hermes_review_independence_gate", path)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)  # type: ignore[union-attr]
         _REVIEW_GATE = mod
-    except Exception:
-        _REVIEW_GATE = None
+    except Exception as exc:  # noqa: BLE001 - the failure itself is the signal
+        _REVIEW_GATE = _GateImportFailure(path, exc)
     return _REVIEW_GATE
 
 
@@ -2125,6 +2158,8 @@ def _review_admission_refusal(conn, task_id: str, assignee: str, *, board=None):
     None and the card spawns exactly as it did before this patch.
 
     Fail-closed applies to REVIEW cards only:
+      * the gate file exists but cannot be imported -> the loader returns
+        `_GateImportFailure`, and a review card is refused with the import error named;
       * gate predates SHA-5749 (no review_claim_refusal) -> refuse, naming the gate path;
       * gate raises -> refuse, naming the exception;
       * the task row cannot be read -> refuse only when the assignee is a reviewer.
@@ -2133,6 +2168,30 @@ def _review_admission_refusal(conn, task_id: str, assignee: str, *, board=None):
     gate = _review_gate_module()
     if gate is None:
         return None
+    if isinstance(gate, _GateImportFailure):
+        # Present-but-broken gate: ordinary work is unaffected, a review is refused.
+        try:
+            row = conn.execute(
+                "SELECT id, title, body, assignee FROM tasks WHERE id = ?", (task_id,)
+            ).fetchone()
+        except Exception as exc:
+            if (assignee or "").strip().lower() in _FALLBACK_REVIEWER_PROFILES:
+                return (
+                    f"REVIEW-INDEPENDENCE: the review gate at {gate.path} failed to import "
+                    f"({gate.error}) AND the task row could not be read "
+                    f"({type(exc).__name__}: {exc}). Refusing to spawn an unverified review."
+                )
+            return None
+        if row is None:
+            return None
+        if not _looks_like_review_row(row["title"], row["assignee"] or assignee):
+            return None
+        return (
+            f"REVIEW-INDEPENDENCE: the review gate at {gate.path} exists but failed to "
+            f"import ({gate.error}). Refusing to spawn a review card whose independence "
+            f"cannot be proven. Ordinary work on this host is unaffected. Fix or restore "
+            f"the gate (reapply entry sha5749-dispatch-review-admission) before re-dispatch."
+        )
     review_assignee = _reviewer_assignee(gate, assignee)
     try:
         row = conn.execute(
