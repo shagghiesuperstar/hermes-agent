@@ -13,7 +13,8 @@ calls three names that live in a host file:
 Before this PR the only copy of those names was `~/.hermes/scripts/review_independence.py` on
 one operator host, installed by a reapply entry, so a reviewer could not grade the contract the
 dispatcher depends on (AR-VERIFY SHA-5762, finding F1). The files here are **byte-identical
-copies** of what that reapply entry installs; `HASHES.txt` pins them.
+copies** of what that reapply entry installs; `HASHES.txt` pins them
+(`shasum -a 256 -c HASHES.txt`, byte sizes in `SIZES.txt`).
 
 ## Nothing here is imported by the package
 
