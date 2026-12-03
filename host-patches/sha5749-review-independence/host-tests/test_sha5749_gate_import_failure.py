@@ -190,6 +190,63 @@ class GateImportFailure(unittest.TestCase):
         self.assertEqual(self.claims, [])
         self.assertEqual(len(result.review_admission_refused), 1)
 
+    def test_broken_gate_refuses_every_reviewer_profile_the_gate_knows(self):
+        """AR r8 finding 1: the fallback must not fork the gate's 8-profile set."""
+        self._set_gate(self.broken_gate)
+        profiles = (
+            "redcell", "adversary", "reviewer", "critic",
+            "verifier", "reverser", "slophammer", "meridian-warden",
+        )
+        _db(
+            self.db,
+            [(f"t_prof{i}", "Grade the packet", "Grade it.", p, "ready")
+             for i, p in enumerate(profiles)],
+        )
+        for i, profile in enumerate(profiles):
+            result, spawned, events = self._run(f"t_prof{i}")
+            self.assertFalse(spawned, profile)
+            self.assertEqual(self.claims, [], profile)
+            self.assertEqual(len(result.review_admission_refused), 1, profile)
+            self.assertEqual([e["kind"] for e in events], ["review_admission_refused"])
+
+    def test_broken_gate_refuses_the_gates_review_title_shapes(self):
+        """AR r8 finding 2a: AR: / RE-AR / AR-MM are review titles the r7 fallback admitted."""
+        self._set_gate(self.broken_gate)
+        titles = (
+            "AR: grade the packet",
+            "AR grade the packet",
+            "RE-AR grade the packet",
+            "AR-MM grade the packet",
+            "AR-VERIFY the packet",
+        )
+        _db(
+            self.db,
+            [(f"t_title{i}", t, "Grade it.", "cc", "ready") for i, t in enumerate(titles)],
+        )
+        for i, title in enumerate(titles):
+            result, spawned, events = self._run(f"t_title{i}")
+            self.assertFalse(spawned, title)
+            self.assertEqual(self.claims, [], title)
+            self.assertEqual(len(result.review_admission_refused), 1, title)
+
+    def test_broken_gate_does_not_refuse_ordinary_titles_mentioning_review(self):
+        """AR r8 finding 2b: 'review' in an ordinary title is not a review card."""
+        self._set_gate(self.broken_gate)
+        titles = (
+            "Fix the review widget",
+            "[FIX] A review card can be grilled to a dead end: review-independence needs a BUILDER token",
+            "Reviewed the Zoho stock sync",
+        )
+        _db(
+            self.db,
+            [(f"t_ordinary{i}", t, "Implement it.", "cc", "ready") for i, t in enumerate(titles)],
+        )
+        for i, title in enumerate(titles):
+            result, spawned, events = self._run(f"t_ordinary{i}")
+            self.assertEqual(result.review_admission_refused, [], title)
+            self.assertEqual(events, [], title)
+        self.assertEqual(len(self.claims), len(titles))
+
     def test_absent_gate_keeps_stock_behaviour_for_both_shapes(self):
         self._set_gate(self.missing_gate)
         _db(

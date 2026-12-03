@@ -26,6 +26,7 @@ from typing import Mapping
 from typing import Optional
 from typing import TYPE_CHECKING
 
+from hermes_cli import kanban_review_contract as _review_contract
 from hermes_cli.quiet_single_query import KANBAN_WORKER_EXIT_TRAILER
 
 if TYPE_CHECKING:
@@ -175,6 +176,11 @@ def describe_suppression(results: Iterable[Optional[DispatchResult]]) -> str:
             counts[reason] = counts.get(reason, 0) + 1
         if res.rate_limited:
             counts["rate_limited"] = counts.get("rate_limited", 0) + len(res.rate_limited)
+        # SHA-5749 AR r8 finding 3: a refusal is work held back, not an idle tick.
+        if res.review_admission_refused:
+            counts["review_admission_refused"] = counts.get("review_admission_refused", 0) + len(
+                res.review_admission_refused
+            )
         if res.skipped_locked:
             counts["skipped_locked"] = counts.get("skipped_locked", 0) + 1
         if res.memory_pressure:
@@ -2082,19 +2088,16 @@ class _GateImportFailure:
 
 
 # Fallback-only. Used ONLY when the gate file exists and cannot be imported, so the
-# dispatcher has no `_REVIEWER_PROFILES` / `is_review_title` to ask. These values never
-# permit anything: they only decide whether a card looks like a review, and a review card
-# is then REFUSED because its independence cannot be proven. Ordinary work cannot match
-# them (a work title and a worker profile match neither).
-_FALLBACK_REVIEWER_PROFILES = frozenset({"redcell", "adversary", "reviewer", "critic"})
-_FALLBACK_REVIEW_TITLE_RE = re.compile(r"(\[ar\]|\bar[- ]?verify\b|\breview\b)", re.I)
-
-
+# dispatcher has no `_REVIEWER_PROFILES` / `is_review_title` to ask. The definition comes
+# from `hermes_cli.kanban_review_contract`, which the SHIPPED gate is parity-tested against
+# (`tests/hermes_cli/test_sha5749_review_contract_parity.py`). A hand-copied fallback
+# drifted once already -- 4 of the gate's 8 reviewer profiles and a `\breview\b` title
+# regex -- so a broken gate admitted review cards for `verifier`/`meridian-warden`/
+# `reverser`/`slophammer` and every `AR:`/`RE-AR`/`AR-MM` title, while refusing ordinary
+# cards whose titles merely said "review", SHA-5749's own included (AR r8 findings 1+2).
 def _looks_like_review_row(title: str, assignee: str) -> bool:
-    """Conservative review-card test for the broken-gate fallback (refuse-only)."""
-    if (assignee or "").strip().lower() in _FALLBACK_REVIEWER_PROFILES:
-        return True
-    return bool(_FALLBACK_REVIEW_TITLE_RE.search(title or ""))
+    """The gate's own review-card test, available even when the gate cannot be imported."""
+    return _review_contract.looks_like_review(title, assignee)
 
 
 def _review_gate_module():
@@ -2175,7 +2178,7 @@ def _review_admission_refusal(conn, task_id: str, assignee: str, *, board=None):
                 "SELECT id, title, body, assignee FROM tasks WHERE id = ?", (task_id,)
             ).fetchone()
         except Exception as exc:
-            if (assignee or "").strip().lower() in _FALLBACK_REVIEWER_PROFILES:
+            if _review_contract.is_reviewer_profile(assignee):
                 return (
                     f"REVIEW-INDEPENDENCE: the review gate at {gate.path} failed to import "
                     f"({gate.error}) AND the task row could not be read "

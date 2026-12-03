@@ -33,6 +33,17 @@ Absent gate file -> the dispatcher fails open, unchanged stock behaviour. Gate f
 unimportable -> **review cards are refused, ordinary cards are not** (this PR's fix; see
 `_GateImportFailure` in `hermes_cli/kanban_db_dispatch.py`).
 
+## One review-card contract (why a broken gate still classifies correctly)
+
+When the gate cannot be imported the dispatcher must still decide "is this a review?" the way
+the gate would. That definition lives in `hermes_cli/kanban_review_contract.py`
+(`REVIEWER_PROFILES`, `is_review_title`, `looks_like_review`) and the dispatcher's fallback is a
+thin call into it. `tests/hermes_cli/test_sha5749_review_contract_parity.py` loads the gate that
+ships here and fails if the two ever disagree, so the fallback cannot drift again (r7 carried a
+4-of-8 profile copy and a `\breview\b` title regex: a broken gate then admitted review cards for
+`verifier` / `meridian-warden` / `reverser` / `slophammer` and every `AR:` / `RE-AR` / `AR-MM`
+title, while refusing ordinary cards whose titles merely said "review").
+
 ## Where the builder identity comes from
 
 Admission and the verdict read **one** resolver, `authoritative_builder_families`:
@@ -61,11 +72,13 @@ holds the exact entry patch and its `META` for grading.
 
 ## Tests
 
-* `tests/hermes_cli/test_sha5749_review_gate_admission.py` and
-  `tests/hermes_cli/test_sha5749_gate_import_failure.py` in the repo are hermetic: temp board,
+* `tests/hermes_cli/test_sha5749_review_gate_admission.py`,
+  `tests/hermes_cli/test_sha5749_gate_import_failure.py` and
+  `tests/hermes_cli/test_sha5749_review_contract_parity.py` in the repo are hermetic: temp board,
   temp gate state dir, this directory's gate loaded through `RI_GATE_PATH`. They are the
-  red-first fixtures for the two measured symptoms and the fail-closed import fix.
-* `host-tests/` holds the full host suites that were run on the builder host (r6). They expect
+  red-first fixtures for the two measured symptoms, the fail-closed import fix, the
+  contract/parity lock and the operator-visible refusal.
+* `host-tests/` holds the full host suites that were run on the builder host (r8). They expect
   host paths (`~/.hermes/hermes-agent`) and the `KANBAN_DISPATCH_PATH` / `RI_GATE_PATH` /
   `RI_MODULE_PATH` / `RI_PLUGIN_PATH` environment variables; see `host-tests/` usage headers.
   Their receipts are in the SHA-5749 patch package (`~/.hermes/patches/2026*-sha5749-*`).
