@@ -1,0 +1,32 @@
+# SHA-5749 — dispatch admission must refuse a review card that cannot record a verdict.
+# DATA, not a script: every field below is read with grep, never sourced.
+ID=sha5749-dispatch-review-admission
+CARD=SHA-5749
+PR=shagghiesuperstar/hermes-agent#6
+BRANCH=shag/sha-5749-fix-a-review-card-can-be-grilled-to-a-dead-end
+COMMIT=d8f37fae38
+TITLE=kanban dispatch: refuse a review card that cannot record a verdict, on every lane (SHA-5749 r6/r7)
+AR=r1 REQUEST_CHANGES -> r3 -> AR-VERIFY SHA-5762 CONFIRMED 2 (F1 self-containment, F2 present-but-broken gate fails open) -> r6/r7 fix both; awaiting a fresh independent AR (codex or kimi; not deepseek/grok/minimax)
+BASE=userfork/main 74dde239c8 (PR #6); the same hunk also applies to origin/main c93b0ae4e0
+REPLAY=1
+MULTI=1
+FILES=hermes_cli/kanban_db_dispatch.py scripts/review_independence.py plugins/review-independence/__init__.py
+FILE=hermes_cli/kanban_db_dispatch.py PRE=297c1771fe362d7f53f0441753fefd82b211a94f01d3cc80f7064a4a013d54b1 POST=b2aeb3f5997c1a7358d92036faefe853d6cdb3c752e105d7a97929baa2834313
+# Companion host-local files. review_independence.py is the canonical builder-family resolver
+# and is NOT a hermes-agent file, so `git apply` can never restore it; applying the dispatcher
+# unit without it makes every review card refuse. Both sides carry the same PRE/POST contract.
+SIDE=.hermes/scripts/review_independence.py
+SIDE_PRE=567b5f5fdd0c2b7e9f17db598f75873530ee888d33b47bf3a58730c1711653aa
+SIDE_POST=c042dfaddab4387492985e5b0440fa22160c0d18e50552b3f3d81df52e5ecfdb
+SIDE_FILE=review_independence.py
+SIDE=.hermes/plugins/review-independence/__init__.py
+SIDE_PRE=2f5a5fd21f7bd7df2c630ed716e07cb480cc5e68a9bbd0236b71b92f03e7c48c
+SIDE_POST=004aaba472c4df14946234702b5019cb355e165b7baffd99bde48bbff76b38c3
+SIDE_FILE=plugin___init__.py
+STATUS=AWAITING-AR
+EVIDENCE=AR-VERIFY SHA-5762 CONFIRMED 2 at 1473ebb984; r6 adds _GateImportFailure (a present-but-broken gate refuses review cards only) and ships the gate/plugin/deps + this entry inside PR #6 (host-patches/sha5749-review-independence/); repo suites 4/4 and 6/6, host suites 27/27; RED: the same F5 fixtures are 2 FAIL at 1473ebb984 and the symbols do not exist on main.
+STAT=PR #6 r3 was 1 file changed +156; r7 adds two in-repo suites and the host-half bundle (gate 202062 B, plugin 4860 B, three host siblings 31614 B, eight host suites 66055 B)
+AUTHOR=shagghiesuperstar <257622726+shagghiesuperstar@users.noreply.github.com>
+DATE=2026-12-03T13:40:00-06:00
+NOTE=durable home is this reapply entry (replay-local-patches.sh REPLAY=1 arm + reapply-after-update.sh); export-local-patches.py keeps it in series.json/INDEX.md. REGISTERED AS r6, NOT YET INSTALL-READY: the r6 patch was cut against dispatcher PRE 297c1771 and gate PRE 567b5f5f, and the live tree has moved since (dispatcher 9052d2be after t_2ceb35cc review-fairness, gate babc0311), so a plain `patch -p1` fails 26/34 dispatcher hunks. First install step for whoever restores this entry: rebase the r6 delta onto the measured live PREs (dispatcher: the PR #6 block plus the two _GateImportFailure hunks; gate: bring live to SIDE_POST c042dfad without dropping post-12-02 gate work), then re-pin PRE/POST here before replay.
+TESTS=test_sha5749_review_independence.py test_sha5749_dispatch_admission.py test_sha5749_dispatch_lane.py test_sha5749_dispatch_gate_compat.py test_sha5749_gate_import_failure.py test_sha5749_r5_admission_agreement.py test_sha5749_r6_shared_refusal.py test_sha5749_parent_findings.py
