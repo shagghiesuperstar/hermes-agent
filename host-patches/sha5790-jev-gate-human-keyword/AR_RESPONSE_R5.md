@@ -219,7 +219,18 @@ Differential over the whole corpus:
 $ python3 differential.py
 fixtures: 98  live-model == live: 98/98
 candidate != expect: 0
-change surface (legacy != candidate): 16
+change surface (legacy != candidate): 17
+```
+
+Pre-install "before" receipt from the post-install acceptance gate (it is *supposed* to
+fail before the splice lands on the gate host — the failing set is exactly the change
+surface, which is the fix):
+
+```
+$ python3 verify_live.py
+ACCEPTANCE: FAIL — 17/98 fixtures wrong: T1-comma-prohibition-list, T1-no-purchase-in-list,
+T1-prohibition-then-order-tightens, T2-bare-ci-job-name, ... (17 = 15 relaxations
+DENY→ALLOW plus the 2 comma tightenings ALLOW→DENY, i.e. the whole change surface)
 ```
 
 ## DONE-MEANS 3 — offline replay of the two affected cards
