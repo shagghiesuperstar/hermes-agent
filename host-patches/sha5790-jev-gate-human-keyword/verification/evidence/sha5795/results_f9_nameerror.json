@@ -1,0 +1,58 @@
+[
+  {
+    "run": 0,
+    "port": 49492,
+    "outcome": "RemoteDisconnected",
+    "name_error": true,
+    "detail": "Remote end closed connection without response"
+  },
+  {
+    "run": 1,
+    "port": 49495,
+    "outcome": "RemoteDisconnected",
+    "name_error": true,
+    "detail": "Remote end closed connection without response"
+  },
+  {
+    "run": 2,
+    "port": 49497,
+    "outcome": "RemoteDisconnected",
+    "name_error": true,
+    "detail": "Remote end closed connection without response"
+  },
+  {
+    "run": 3,
+    "port": 49503,
+    "outcome": "RemoteDisconnected",
+    "name_error": true,
+    "detail": "Remote end closed connection without response"
+  },
+  {
+    "run": 4,
+    "port": 49511,
+    "outcome": "RemoteDisconnected",
+    "name_error": true,
+    "detail": "Remote end closed connection without response"
+  },
+  {
+    "run": 5,
+    "port": 49513,
+    "outcome": "RemoteDisconnected",
+    "name_error": true,
+    "detail": "Remote end closed connection without response"
+  },
+  {
+    "run": 6,
+    "port": 49518,
+    "outcome": "RemoteDisconnected",
+    "name_error": true,
+    "detail": "Remote end closed connection without response"
+  },
+  {
+    "run": 7,
+    "port": 49520,
+    "outcome": "RemoteDisconnected",
+    "name_error": true,
+    "detail": "Remote end closed connection without response"
+  }
+]
