@@ -18,14 +18,15 @@ import unittest
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-#: Substrings that must never be committed from this directory.
-FORBIDDEN = (
-    "/Users/",          # absolute local paths
-    "fa01c7e43d85713f",  # storefront probe key quoted inside a card body
-    "_intake-log",       # internal bucket name
-    "gdrive-warehouse",  # internal bucket name
-    "e5eb32c2bc6c28e5",  # the live module's sha256 prefix
-)
+#: Structural markers only. The specific internal identifiers (a storefront probe key,
+#: two bucket names, the live module's hash prefix) are deliberately NOT listed here:
+#: enumerating them in a public file would repeat the leak this test exists to prevent
+#: (AR finding F11). What is checked instead is the shape of the leak — absolute home
+#: paths, Linear bodies, host-only caches — which is what has to be prevented.
+ABSOLUTE_PATH = re.compile(r"(?<![\w~])/(?:Users|home)/[A-Za-z0-9._-]+")
+
+#: Keys that only appear when a Linear issue or comment payload is committed.
+LINEAR_BODY_KEYS = ("description", "comments")
 
 #: Files that are allowed to be host-only, and must therefore be absent from the tree.
 HOST_ONLY = ("issue_texts.local.json", "issue_comments.local.json", "issue_texts.json",
@@ -33,7 +34,7 @@ HOST_ONLY = ("issue_texts.local.json", "issue_comments.local.json", "issue_texts
 
 TEXT_SUFFIXES = (".py", ".md", ".json", ".out", ".txt", ".gitignore", "")
 
-#: This file has to spell the markers out to search for them, so it is not scanned.
+#: This file contains the path regex and therefore matches its own scan.
 SELF = "test_hygiene.py"
 
 
@@ -48,20 +49,17 @@ def walk_text_files():
 
 
 class TestPublicTreeHygiene(unittest.TestCase):
-    def test_no_absolute_paths_or_internal_ids(self):
+    def test_no_absolute_home_paths(self):
         offenders = []
         for path in walk_text_files():
-            if os.path.basename(path) in HOST_ONLY:
-                continue
             try:
                 with open(path, encoding="utf-8") as fh:
-                    body = fh.read()
+                    for number, line in enumerate(fh, start=1):
+                        if ABSOLUTE_PATH.search(line):
+                            offenders.append(f"{os.path.relpath(path, HERE)}:{number}")
             except UnicodeDecodeError:
                 continue
-            for marker in FORBIDDEN:
-                if marker in body:
-                    offenders.append(f"{os.path.relpath(path, HERE)}: {marker}")
-        self.assertEqual(offenders, [], msg="internal data in the public diff: " + "; ".join(offenders))
+        self.assertEqual(offenders, [], msg="absolute home path in the public diff: " + ", ".join(offenders))
 
     def test_no_linear_bodies_are_committed(self):
         committed = [name for name in HOST_ONLY if os.path.exists(os.path.join(HERE, name))]
@@ -70,6 +68,23 @@ class TestPublicTreeHygiene(unittest.TestCase):
             [],
             msg="host-only Linear caches must not be committed: " + ", ".join(committed),
         )
+
+    def test_no_json_carries_a_linear_payload(self):
+        offenders = []
+        for path in walk_text_files():
+            if not path.endswith(".json"):
+                continue
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    data = json.load(fh)
+            except (UnicodeDecodeError, ValueError):
+                continue
+            rows = data if isinstance(data, list) else [data, *data.values()]
+            for row in rows:
+                if isinstance(row, dict) and all(key in row for key in LINEAR_BODY_KEYS):
+                    offenders.append(os.path.relpath(path, HERE))
+                    break
+        self.assertEqual(offenders, [], msg="JSON carrying a Linear body: " + ", ".join(offenders))
 
     def test_replay_inputs_carry_only_trip_strings(self):
         with open(os.path.join(HERE, "replay_strings.json")) as fh:

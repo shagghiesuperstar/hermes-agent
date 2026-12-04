@@ -331,7 +331,7 @@ T3-cost-clause-in-sentence, T3-cost-clause-noun, AR5-never-mind-tightens
 Those 13 are exactly the documented change surface — the live gate is wrong on all
 three defects and the candidate is wrong on none of them.
 
-`python3 -m unittest discover -s tests -t .` — 40 tests, OK. `differential.py`,
+`python3 -m unittest discover -s tests -t .` — 41 tests, OK. `differential.py`,
 `probe_ar.py`, `probe_fuzz.py` and `probe_comma_breadth.py` all exit 0, `check_model.py`
 is 257/257.
 
@@ -415,7 +415,7 @@ patch/apply_sha5790.py         wrapper splicer: fingerprint, copy probes, first 
 patch/first_request_probe.py   runs a gate copy as __main__ and answers its first request
 fetch_issues.py                Linear body fetch -> issue_texts.local.json (gitignored)
 fetch_comments.py              Linear comment fetch -> issue_comments.local.json (gitignored)
-tests/                         40 tests: predicate, change surface, live parity, splice, hygiene
+tests/                         41 tests: predicate, change surface, live parity, splice, hygiene
 ```
 
 Nothing in this directory carries a Linear body, an absolute local path or the live

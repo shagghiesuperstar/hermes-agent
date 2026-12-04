@@ -157,10 +157,11 @@ REPORT.md documents the mechanism and states the trade-off explicitly: a narrowe
 * `REPORT.md` and `AR_RESPONSE.md` now show paths home-relative, and the live module's
   sha256 prefix is no longer quoted anywhere in the tree (a neutral hex string stands in
   for it in the `DOT-sha-only` fixture).
-* `tests/test_hygiene.py` is the guard: it fails the build if any file in the directory
-  carries an absolute home path, the probe key, either internal bucket name or the live
-  hash prefix, if a host-only cache is committed, if a replay row carries anything beyond
-  name/group/expect/text, or if `.gitignore` stops covering the caches.
+* `tests/test_hygiene.py` is the guard, and it checks the *shape* of the leak rather than
+  enumerating the identifiers (listing them in a public file would repeat it): no absolute
+  home path in any text file, no JSON carrying a Linear `description`+`comments` payload,
+  no host-only cache committed, no replay row beyond name/group/expect/text, and
+  `.gitignore` still covering the caches.
 
 Residual, stated rather than hidden: the earlier commits on this branch still contain the
 deleted JSON in history, and the stale round-2 branch on the other fork still carries the
@@ -187,5 +188,5 @@ endpoint and an `sshd-session` listener show the gate lives behind the reverse f
 * `no publish, pay the invoice.` DENY is kept and pinned.
 * `check_model.py` 257/257; `differential.py` 85 fixtures, 85/85 model-vs-live, 0
   candidate-vs-expect mismatches; `probe_ar.py` 28 rows, 0 fail-open, 0 fail-closed;
-  `probe_fuzz.py` 230 strings, 32 divergences, 0 unexplained; 40 unit tests green.
+  `probe_fuzz.py` 230 strings, 32 divergences, 0 unexplained; 41 unit tests green.
 * Draft PR only, no merge, no ready-for-review, no service restart, no live edit.
