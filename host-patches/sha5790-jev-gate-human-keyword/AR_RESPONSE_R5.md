@@ -6,14 +6,16 @@ The live `jev_gate.py` was not edited, the `:8755` service was not restarted, an
 merge was attempted; the PR stays a draft.
 
 **Verdicts: 1 CONFIRMED, 2 CONFIRMED, 3 CONFIRMED, 4 CONFIRMED (history, disclosed).**
-All four are addressed.
+All four are addressed. One additional fail-open class was found by the pre-AR class probe
+and closed as **F5 (self-found, not a verifier finding)**.
 
 | # | finding | verdict | commit | test | fixture rows |
 |---|---|---|---|---|---|
 | 1 | live predicate returns a string; the relax layer read only dicts | CONFIRMED | `911ba5e2e8` | `tests/test_round5.py::TestStringContract` (4 tests) + `tests/test_splice.py` (string adapter) | every row, exercised through the string oracle |
 | 2 | an exemption hides a later, different keyword order | CONFIRMED | `911ba5e2e8` | `tests/test_round5.py::TestLaterOrder` (4 tests) | `R5-mixed-order-*`, `R5-same-term-order-still-denies`, `R5-later-order-fenced-allows` |
-| 3 | the 5-word frame window lets a long noun phrase ALLOW | CONFIRMED | `911ba5e2e8` | `tests/test_round5.py::TestFrameLength` (4 tests, two length sweeps) | `R5-long-frame-*`, `R5-nominalised-ask-cost` |
+| 3 | the 5-word frame window lets a long noun phrase ALLOW | CONFIRMED | `911ba5e2e8` | `tests/test_round5.py::TestFrameLength` (5 tests, two length sweeps) | `R5-long-frame-*`, `R5-nominalised-ask-cost` |
 | 4 | `issue_texts.json` reachable in ancestors `65181c1e` / `a6e377aa` | CONFIRMED as history | n/a (no code) | `tests/test_hygiene.py` | n/a |
+| F5 | (self-found) a directive verb outside the frame list fails open: `Instruct ops we pay for the invoice.` | CONFIRMED | `a5d66b46c6` | `TestFrameLength::test_directive_synonyms_are_frames` (22 verbs) | `R5-frame-instruct`, `R5-frame-direct`, `R5-frame-nominalised-request` |
 
 ---
 
@@ -91,6 +93,36 @@ our ask price reflects the capacity we pay for today                    ALLOW
 (all DENY) and 0-8 words for the descriptive clause (all ALLOW), so a future window is not
 reintroduced silently.
 
+### F5 (self-found) — a directive verb outside the list failed open
+
+Running the pre-AR class probe (`scripts/probe_relaxation_class.py` from the jev-gate
+skill) over the finished round-5 build surfaced one class the review did not name:
+
+```
+frame-two-word-5  ALLOW DENY  FAIL-OPEN  'Instruct ops we customer email for the invoice'
+frame-two-word-5  ALLOW DENY  FAIL-OPEN  'Instruct ops we pay for the invoice'
+```
+
+`FRAME_VERBS` is a lexical list and did not contain `instruct`, so the reduced-relative
+suppression fired on a real order. Fixed by adding the directive synonyms (`instruct`,
+`direct`, `order`, `request`, `brief`, `alert`, `advise`, `inform`, `warn`, `command`,
+`summon`, `page`, `text`, `call`, `mail`, `loop` and inflections) **behind the existing
+determiner guard**, so `the request we pay for` stays descriptive. A 22-verb sweep test
+pins the class. Re-running the probe on this head leaves no FAIL-OPEN outside the intended
+T3 relative relaxation (the remaining rows are all `'capacity we <keyword> for'` and its
+adverb variants, i.e. the card's own trip string 3):
+
+```
+$ python3 <skill>/scripts/probe_relaxation_class.py --dir host-patches/sha5790-jev-gate-human-keyword
+relative                   ALLOW DENY  FAIL-OPEN   'capacity we pay for' live_match='pay'
+relative-trailing-adverb   ALLOW DENY  FAIL-OPEN   'capacity we pay for now' live_match='pay'
+...
+(no frame-* rows: every directive-frame shape now agrees with live)
+```
+
+The residual is the documented T3 divergence the card asks for, not a hole: a *descriptive*
+cost clause is supposed to ALLOW while live DENYs it.
+
 ## 4 (Medium, history) — no rewrite, squash-only
 
 `issue_texts.json` is absent from this head and from the working tree; `tests/test_hygiene.py`
@@ -118,18 +150,18 @@ function    : _human_hit at lines 214-219 (6 lines, renamed to _human_hit_pre_sh
 wrapper     : def _human_hit at line 274 of the spliced file (before any __main__ guard)
 installs    : jev_gate_sha5790_relax.py, jev_gate_sha5790_keywords.json (next to the module)
 fingerprint : 21/21 controls match the measured live gate
-copy probes : 95/95 rows on the import probe, 95/95 rows on the first-request probe
+copy probes : 98/98 rows on the import probe, 98/98 rows on the first-request probe
 
 DRY RUN: nothing written. Re-run with --apply to splice.
 dry-run left the live file untouched: True
 ```
 
 Fingerprint 21/21, exit 0. The acceptance rows are no longer a private copy: the installer
-reads `fixtures.FIXTURES` (95 rows), the same corpus the suite and `differential.py` use, so
+reads `fixtures.FIXTURES` (98 rows), the same corpus the suite and `differential.py` use, so
 an installer row set can no longer drift behind the tests. `--apply` on the scratch copy:
 
 ```
-post-splice : 95/95 rows on the installed file (import probe and __main__ first request)
+post-splice : 98/98 rows on the installed file (import probe and __main__ first request)
 done. The :8755 service was NOT restarted.
 ```
 
@@ -175,17 +207,17 @@ Full suite on this head:
 
 ```
 $ python3 -m unittest discover -s tests -t .
-Ran 53 tests in 3.1s
+Ran 54 tests in 3.4s
 OK
 ```
 
-(41 before this round; the 12 new tests are `tests/test_round5.py`.)
+(41 before this round; the 13 new tests are `tests/test_round5.py`.)
 
 Differential over the whole corpus:
 
 ```
 $ python3 differential.py
-fixtures: 95  live-model == live: 95/95
+fixtures: 98  live-model == live: 98/98
 candidate != expect: 0
 change surface (legacy != candidate): 16
 ```
@@ -233,7 +265,7 @@ jev_gate_human_predicate.py    human_keyword_hit/classify on the string contract
 patch/apply_sha5790.py         acceptance rows single-sourced from fixtures.py, string match
 patch/first_request_probe.py   string match
 patch/build_live_scratch.py    new: scratch module reproducing the live contract/layout
-tests/test_round5.py           new: findings 1-3, 12 tests
+tests/test_round5.py           new: findings 1-3 + F5, 13 tests
 tests/oldhead_fixture_check.py new: runs a fixture group against an earlier checkout
 tests/test_splice.py           string-returning synthetic gate
 tests/test_change_surface.py   string contract assertion

@@ -18,6 +18,7 @@ Round 4 answers the AR review on `a6e377aad9`. The round-3 response to `65181c1e
 | 2 (High) | exempting the first keyword occurrence hid a later, different order (`Build/Test/Publish. Pay the invoice.` → ALLOW) | **CONFIRMED** | after a term is exempted, `refine` rescans every other keyword occurrence, applies the same three suppressions to it, and re-confirms an unsuppressed one by asking the oracle about **its clause** — so live FENCED / NOUN_AFTER still decide. Four verifier probes are DENY fixtures; `Build/Test/Publish. Publish the release now.` too |
 | 3 (Medium) | the five-word frame window let a long noun phrase hide the instruction verb | **CONFIRMED** | the scan is clause-scoped (`_instruction_frame`), with a determiner guard so a nominalised verb (`our ask price …`) stays descriptive. Length sweeps (1-8 filler words, four frame verbs) pin both directions |
 | 4 (Medium) | `issue_texts.json` is still reachable in ancestors `65181c1e` / `a6e377aa` | **CONFIRMED as history** | the file is absent at this head; nothing in the tree carries a card body or an absolute path (`tests/test_hygiene.py` enforces both). **Land squash-only.** No force-push, no history rewrite |
+| F5 | (self-found by the class probe after the fixes) a directive verb outside the frame list fails open (`Instruct ops we pay for the invoice.`) | **CONFIRMED, fixed** | directive synonyms added behind the determiner guard (`the request we pay for` stays descriptive); 22-verb sweep test, 3 fixtures |
 
 ### Round-5 receipts
 
@@ -30,7 +31,7 @@ function    : _human_hit at lines 214-219 (6 lines, renamed to _human_hit_pre_sh
 wrapper     : def _human_hit at line 274 of the spliced file (before any __main__ guard)
 installs    : jev_gate_sha5790_relax.py, jev_gate_sha5790_keywords.json (next to the module)
 fingerprint : 21/21 controls match the measured live gate
-copy probes : 95/95 rows on the import probe, 95/95 rows on the first-request probe
+copy probes : 98/98 rows on the import probe, 98/98 rows on the first-request probe
 
 DRY RUN: nothing written. Re-run with --apply to splice.
 dry-run left the live file untouched: True
