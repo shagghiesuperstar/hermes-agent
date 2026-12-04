@@ -42,7 +42,12 @@ REFERENCE = os.path.join(HERE, "live_reference.py")
 ADAPTER = '''
 
 def _human_hit(text):
-    """Stand-in for the live gate's predicate (measured live model)."""
+    """Stand-in for the live gate's predicate: the measured model, STRING contract.
+
+    The live ``_human_hit`` returns ``m.group(0)`` (a str) or None; returning a dict
+    here is what hid AR round-5 finding 1, so this adapter returns exactly the live
+    shape and every test of the splice runs through it.
+    """
     import os as _os
 
     return live_human_hit(

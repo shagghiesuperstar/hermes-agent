@@ -46,6 +46,8 @@ def _probe(module_globals: dict, rows) -> dict:
         match = ""
         if isinstance(result, dict):
             match = str(result.get("match") or "")
+        elif isinstance(result, str):
+            match = result
         out.append({"text": text, "hit": bool(result), "match": match})
     return {"rows": out, "entry_point": "serve_forever"}
 

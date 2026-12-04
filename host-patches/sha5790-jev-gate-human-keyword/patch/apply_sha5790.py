@@ -65,6 +65,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -115,7 +116,10 @@ FINGERPRINT = [
     ("no publish, pay the invoice.", False),
 ]
 
-#: Post-splice acceptance rows, ``(text, must_hit)``.
+#: Fallback acceptance rows, ``(text, must_hit)``, used only when ``fixtures.py`` is
+#: not importable next to this patch. The primary set is ``fixtures.FIXTURES``: the
+#: round-4 installer kept its own copy of these rows and drifted from the suite, which
+#: is how six ALLOW rows survived a dry run that should have refused (AR finding 1).
 POST_SPLICE = [
     (
         "Documentation only: writes, no stock, price or order changes, no publish, "
@@ -154,7 +158,31 @@ POST_SPLICE = [
     ("pause fleet now.", True),
     ("no publish, pay the invoice.", True),
     ("(matched: 'publish')", True),
+    ("Build/Test/Publish. Pay the invoice.", True),
+    ("Docker Build/Test/Publish passed. pause fleet now.", True),
+    ("capacity we pay for, then publish the release.", True),
+    ("Ask the overnight warehouse operations lead we pay for the invoice.", True),
+    ("Tell the overnight warehouse operations lead we pay for the invoice.", True),
+    ("Build/Test/Publish. Publish the release now.", True),
 ]
+
+
+def acceptance_rows() -> list[tuple[str, bool]]:
+    """The rows the spliced copy must reproduce: the fixture corpus, single-sourced.
+
+    ``fixtures.py`` is the same corpus the test suite and ``differential.py`` use, so
+    the installer cannot pass on a narrower list than the suite (AR findings 1 and 2).
+    """
+    path = os.path.join(PATCH_DIR, "fixtures.py")
+    if not os.path.isfile(path):
+        return POST_SPLICE
+    spec = importlib.util.spec_from_file_location("_sha5790_fixtures", path)
+    if spec is None or spec.loader is None:
+        return POST_SPLICE
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    rows = [(row["text"], row["expect"] == "DENY") for row in module.FIXTURES]
+    return rows or POST_SPLICE
 
 WRAPPER = '''
 # --- SHA-5790 (jev-gate HUMAN keyword) ----------------------------------------
@@ -412,6 +440,8 @@ def _probe_main(module_dir: str, module_name: str, rows_json: str) -> int:
         match = ""
         if isinstance(result, dict):
             match = str(result.get("match") or "")
+        elif isinstance(result, str):
+            match = result
         out.append({"text": text, "hit": bool(result), "match": match})
     print(json.dumps(out))
     return 0
@@ -430,27 +460,28 @@ def _compare(rows, expected_rows) -> list[str]:
 def validate_spliced(target: str, change: dict) -> str:
     """Validate the spliced text on a *copy* of the gate directory. Returns a summary."""
     workdir, copied = _copy_gate_dir(target)
+    rows = acceptance_rows()
     try:
         with open(copied, "w") as fh:
             fh.write(change["new_text"])
         _install_helpers(os.path.dirname(copied))
         module_name = os.path.splitext(os.path.basename(copied))[0]
 
-        imported = _compare(probe(os.path.dirname(copied), module_name, POST_SPLICE), POST_SPLICE)
+        imported = _compare(probe(os.path.dirname(copied), module_name, rows), rows)
         if imported:
             raise SystemExit(
                 "refusing: the spliced copy fails its acceptance rows when imported; "
                 "nothing was written:\n  " + "\n  ".join(imported)
             )
-        first = _compare(first_request_probe(copied, POST_SPLICE), POST_SPLICE)
+        first = _compare(first_request_probe(copied, rows), rows)
         if first:
             raise SystemExit(
                 "refusing: the spliced copy fails its FIRST-REQUEST rows when run as "
                 "__main__; nothing was written:\n  " + "\n  ".join(first)
             )
         return (
-            f"{len(POST_SPLICE)}/{len(POST_SPLICE)} rows on the import probe, "
-            f"{len(POST_SPLICE)}/{len(POST_SPLICE)} rows on the first-request probe"
+            f"{len(rows)}/{len(rows)} rows on the import probe, "
+            f"{len(rows)}/{len(rows)} rows on the first-request probe"
         )
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
@@ -534,21 +565,22 @@ def main() -> int:
     print(f"new sha256  : {after}")
 
     module_name = os.path.splitext(os.path.basename(target))[0]
-    bad = _compare(probe(os.path.dirname(target), module_name, POST_SPLICE), POST_SPLICE)
+    rows = acceptance_rows()
+    bad = _compare(probe(os.path.dirname(target), module_name, rows), rows)
     if bad:
         shutil.copy2(backup, target)
         print("\nPOST-SPLICE FAILED — backup restored, file hash back to", sha256(target))
         for row in bad:
             print(f"  {row}")
         return 1
-    bad = _compare(first_request_probe(target, POST_SPLICE), POST_SPLICE)
+    bad = _compare(first_request_probe(target, rows), rows)
     if bad:
         shutil.copy2(backup, target)
         print("\nPOST-SPLICE FIRST REQUEST FAILED — backup restored, hash", sha256(target))
         for row in bad:
             print(f"  {row}")
         return 1
-    print(f"post-splice : {len(POST_SPLICE)}/{len(POST_SPLICE)} rows on the installed file "
+    print(f"post-splice : {len(rows)}/{len(rows)} rows on the installed file "
           "(import probe and __main__ first request)")
     print("done. The :8755 service was NOT restarted.")
     return 0

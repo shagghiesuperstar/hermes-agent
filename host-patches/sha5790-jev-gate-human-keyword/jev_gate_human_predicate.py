@@ -69,6 +69,7 @@ from live_reference import (
     is_prohibitive,
     keyword_pattern,
     live_human_hit,
+    live_human_hit_detail,
     live_keywords,
     line_of,
 )
@@ -85,12 +86,16 @@ __all__ = [
 
 
 def live_reference_hit(text: str, keywords) -> dict | None:
-    """The measured pre-SHA-5790 decision, for the LEGACY column."""
-    return live_human_hit(text, keywords)
+    """The measured pre-SHA-5790 decision as a reporting dict, for the LEGACY column."""
+    return live_human_hit_detail(text, keywords)
 
 
-def human_keyword_hit(text: str, keywords) -> dict | None:
-    """Decide whether ``text`` uses a HUMAN-ONLY keyword as an order (T1-T3)."""
+def human_keyword_hit(text: str, keywords) -> str | None:
+    """The matched term when ``text`` uses a HUMAN-ONLY keyword as an order (T1-T3).
+
+    Returns the same contract the live gate's ``_human_hit`` returns — ``str | None``
+    — because the install artifact wraps that function directly (AR round-5 finding 1).
+    """
     if not text:
         return None
     oracle = lambda value: live_human_hit(value, keywords)  # noqa: E731
@@ -114,14 +119,18 @@ def explain(text: str, keywords) -> list[dict]:
 
 def classify(text: str, keywords) -> dict:
     """Response-shaped wrapper: the same fields the :8755 service returns."""
-    hit = human_keyword_hit(text, keywords)
-    hit_bool = bool(hit)
+    match = human_keyword_hit(text, keywords)
+    hit_bool = bool(match)
     return {
         "decision": "DENY" if hit_bool else "ALLOW",
         "class": "POLICY" if hit_bool else "NONE",
-        "reason": (hit or {}).get("reason", "no HUMAN-only keyword used as an order"),
+        "reason": (
+            f"human-only action \u2014 six-part ask to Shag via COS (matched: {match!r})"
+            if hit_bool
+            else "no HUMAN-only keyword used as an order"
+        ),
         "labels": ["human_only"] if hit_bool else [],
-        "match": (hit or {}).get("match", ""),
+        "match": match or "",
         "ok": True,
         "candidate": True,
     }

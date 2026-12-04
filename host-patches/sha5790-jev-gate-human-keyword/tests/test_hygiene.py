@@ -48,6 +48,26 @@ def walk_text_files():
                 yield os.path.join(root, name)
 
 
+def _is_tracked(name: str) -> bool:
+    """True when git tracks ``name`` in this tree (ignored files excluded)."""
+    import subprocess
+
+    try:
+        proc = subprocess.run(
+            ["git", "-C", HERE, "ls-files", "--error-unmatch", name],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return os.path.exists(os.path.join(HERE, name))
+    if proc.returncode == 0:
+        return True
+    if "not a git repository" in (proc.stderr or "").lower():
+        return os.path.exists(os.path.join(HERE, name))
+    return False
+
+
 class TestPublicTreeHygiene(unittest.TestCase):
     def test_no_absolute_home_paths(self):
         offenders = []
@@ -62,7 +82,10 @@ class TestPublicTreeHygiene(unittest.TestCase):
         self.assertEqual(offenders, [], msg="absolute home path in the public diff: " + ", ".join(offenders))
 
     def test_no_linear_bodies_are_committed(self):
-        committed = [name for name in HOST_ONLY if os.path.exists(os.path.join(HERE, name))]
+        # Tracked-by-git, not present-on-disk: the host-only cache is SUPPOSED to exist
+        # on the machine that runs ``fetch_issues.py`` (that is how the full-body replay
+        # works); what must never happen is that it is committed.
+        committed = [name for name in HOST_ONLY if _is_tracked(name)]
         self.assertEqual(
             committed,
             [],

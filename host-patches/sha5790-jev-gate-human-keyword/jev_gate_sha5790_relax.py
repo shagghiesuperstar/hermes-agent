@@ -71,7 +71,11 @@ FRAME_VERBS = frozenset(
     }
 )
 
-#: How many words in front of the pronoun the frame-verb scan may look back.
+#: Deprecated: the frame scan used to look back this many words only, which let a
+#: long noun phrase push the instruction verb out of the window
+#: (``Ask the overnight warehouse operations lead we pay for the invoice.``). The scan
+#: is now clause-scoped — see ``_instruction_frame`` — so the constant is kept only
+#: so an older caller importing it does not break. It is not used.
 FRAME_WINDOW = 5
 
 #: Prepositions that show the verb's object has been relativised away
@@ -271,6 +275,24 @@ def _skip_space(text: str, pos: int) -> int:
     return pos
 
 
+def _instruction_frame(tokens: list[str]) -> bool:
+    """True when an instruction verb governs the clause that reaches the pronoun.
+
+    The scan is **clause-scoped**, not a fixed five-word window: a long noun phrase
+    must not push the verb out of reach (AR round-5 finding 3). A verb token counts
+    when it opens the clause or when the token in front of it is not a determiner /
+    possessive, so a nominalised use (``the ask price we pay for``, ``our check …
+    we pay for``) stays descriptive while ``Tell the overnight warehouse operations
+    lead we pay for the invoice.`` stays an order.
+    """
+    for index, word in enumerate(tokens):
+        if word not in FRAME_VERBS:
+            continue
+        if index == 0 or tokens[index - 1] not in DETERMINERS:
+            return True
+    return False
+
+
 def _in_relative_clause(text: str, start: int, end: int) -> bool:
     """True when the keyword sits in a reduced relative clause (T3).
 
@@ -281,9 +303,11 @@ def _in_relative_clause(text: str, start: int, end: int) -> bool:
     * that pronoun is not the first token of its comma item — a clause-initial
       pronoun is a subject and an order (``Now we publish.``, ``Please we
       publish.`` both stay hits);
-    * no instruction verb in the ``FRAME_WINDOW`` words before the pronoun. The old
-      single-word lookbehind saw ``ops`` in ``Tell ops we pay for the invoice.`` and
-      let the order through (AR finding F8); the scan is bounded by the comma item;
+    * no instruction verb anywhere in the clause in front of the pronoun. The old
+      single-word lookbehind saw ``ops`` in ``Tell ops we pay for the invoice.``
+      (AR finding F8) and the five-word window still saw only ``operations lead`` in
+      ``Ask the overnight warehouse operations lead we pay for the invoice.`` (AR
+      round-5 finding 3); the scan is clause-scoped by ``_instruction_frame``;
     * the keyword is followed by a preposition, which is the relativised-object
       signal (``pay for``). Without the preposition the verb still expects its
       object and the hit stands (``the release we publish``).
@@ -300,8 +324,7 @@ def _in_relative_clause(text: str, start: int, end: int) -> bool:
     before_pronoun = prior[-2][0].lower()
     if before_pronoun in INSTRUCTION_FRAME:
         return False
-    window = prior[-1 - FRAME_WINDOW : -1]
-    if any(word[0].lower() in FRAME_VERBS for word in window):
+    if _instruction_frame([word[0].lower() for word in prior[:-1]]):
         return False
     tail = _WORD.match(text, _skip_space(text, end))
     if not tail:
@@ -322,8 +345,113 @@ def _suppressed_at(text: str, pos: int, end: int, keywords: set[str], prohibitiv
     return ""
 
 
+#: Characters that end a clause for the "is there another order?" scan. ``.`` and ``,``
+#: carry extra guards below (a dot inside an identifier, a digit-group comma).
+_SEGMENT_CHARS = ".;:\u2022*,\n"
+
+
+def split_segments(text: str) -> list[tuple[int, int]]:
+    """Clause spans of ``text``: sentence/annotation/line/comma boundaries (AR R5).
+
+    A scanner, not a regex split: parentheses/brackets and quotes hold their
+    contents together (``(matched: 'publish')`` stays one span), ``.`` is not a
+    boundary when it sits inside an identifier (``guard.py``), and ``,`` is not one
+    inside a digit group (``1,000``).
+    """
+    spans: list[tuple[int, int]] = []
+    depth = 0
+    quote: str | None = None
+    start = 0
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < len(text) else ""
+        if quote is not None:
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch in _QUOTES:
+            prev_alnum = i > 0 and text[i - 1].isalnum()
+            if not (ch == "'" and prev_alnum and nxt.isalnum()):
+                quote = ch
+            i += 1
+            continue
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth = max(0, depth - 1)
+        elif depth == 0 and ch in _SEGMENT_CHARS:
+            boundary = True
+            if ch == "." and nxt.isalnum():
+                boundary = False
+            if ch == "," and i > 0 and text[i - 1].isdigit() and nxt.isdigit():
+                boundary = False
+            if boundary:
+                spans.append((start, i))
+                start = i + 1
+        i += 1
+    spans.append((start, len(text)))
+    return spans
+
+
+def _segment_span(text: str, pos: int) -> tuple[int, int]:
+    """Span of the clause that contains ``pos``."""
+    for start, end in split_segments(text):
+        if start <= pos <= end:
+            return start, end
+    return 0, len(text)
+
+
+def _keyword_pattern(keywords: set[str]) -> re.Pattern[str] | None:
+    """The live keyword matcher: exact token/phrase, word-boundary guarded."""
+    terms = sorted({k.strip() for k in keywords if k and k.strip()}, key=len, reverse=True)
+    if not terms:
+        return None
+    alternation = "|".join(re.escape(term) for term in terms)
+    return re.compile(rf"(?<![\w-])(?:{alternation})(?![\w-])", re.IGNORECASE)
+
+
+def _later_order(
+    text: str, base_term: str, keywords: set[str], oracle, prohibitive
+) -> str | None:
+    """A different keyword used as an order after ``base_term`` was exempted (R5 f2).
+
+    Suppressing the matched term is not enough: ``Build/Test/Publish. Pay the
+    invoice.`` and ``Docker Build/Test/Publish passed. pause fleet now.`` each name a
+    CI job *and then give an order*, and the old code returned ALLOW because it never
+    looked at the second keyword. Every other keyword occurrence is checked for its
+    own suppression; an unsuppressed one is re-confirmed by asking the oracle about
+    its clause, so the live NOUN_AFTER / FENCED allow rules still decide.
+    """
+    pattern = _keyword_pattern(keywords)
+    if pattern is None:
+        return None
+    base = base_term.strip().lower()
+    cache: dict[tuple[int, int], str | None] = {}
+    for match in pattern.finditer(text):
+        if match.group(0).strip().lower() == base:
+            continue
+        if _suppressed_at(text, match.start(), match.end(), keywords, prohibitive):
+            continue
+        span = _segment_span(text, match.start())
+        if span not in cache:
+            cache[span] = oracle(text[span[0] : span[1]].strip())
+        hit = cache[span]
+        if hit:
+            return hit
+    return None
+
+
 def _match_text(hit) -> str:
-    """Pull the matched term out of whatever shape the oracle returns."""
+    """Pull the matched term out of the oracle's return value.
+
+    The live contract is a plain string (AR round-5 finding 1), so a string is read
+    first; a dict is still understood for reporting adapters, but it is no longer
+    the shape that decides whether the relaxation applies.
+    """
+    if isinstance(hit, str):
+        return hit.strip()
     if isinstance(hit, dict):
         for key in ("match", "matched", "keyword", "term"):
             value = hit.get(key)
@@ -339,7 +467,7 @@ def _match_text(hit) -> str:
     return ""
 
 
-def _comma_item_hit(text: str, oracle, keywords: set[str], prohibitive):
+def _comma_item_hit(text: str, oracle, keywords: set[str], prohibitive) -> str | None:
     """Re-assert a hit the oracle's line scope swallowed in a later comma item."""
     offset = 0
     for line in text.split("\n"):
@@ -355,11 +483,14 @@ def _comma_item_hit(text: str, oracle, keywords: set[str], prohibitive):
     return None
 
 
-def refine(text: str, oracle, keywords, prohibitive=None):
+def refine(text: str, oracle, keywords, prohibitive=None) -> str | None:
     """Apply the SHA-5790 relaxations on top of the gate's own predicate.
 
-    ``oracle(text)`` must return the gate's hit object (truthy, with the matched
-    term reachable via ``match``/``reason``) or a falsy value.
+    ``oracle(text)`` is the gate's own ``_human_hit``. Its real contract is
+    ``str | None`` — the matched term, or None (jev_gate.py:63/78). A dict is
+    tolerated for a reporting adapter, but the string path is what the install
+    artifact is tested on (AR round-5 finding 1).
+
     ``prohibitive(line)`` is the gate's own prohibition test where available; when
     it is not supplied a conservative local test is used, and a mismatch can only
     re-assert a hit, never drop one.
@@ -383,13 +514,27 @@ def refine(text: str, oracle, keywords, prohibitive=None):
     ]
     if not occurrences:
         return base
-    suppressions = []
     for m in occurrences:
         reason = _suppressed_at(text, m.start(), m.end(), kw_set, prohibitive)
-        if not reason:
+        if reason:
+            continue
+        # Not one of the three SHA-5790 shapes. Let the gate's own rules decide this
+        # clause (NOUN_AFTER, FENCED, a prohibition the clause itself carries): when
+        # the clause still yields the same term it is a real order and the hit stands;
+        # when the gate allows the clause, the occurrence is covered and the hit can
+        # be relaxed (``Build/Test/Publish is green; the publish lock stands``).
+        span = _segment_span(text, m.start())
+        clause_hit = oracle(text[span[0] : span[1]].strip())
+        if clause_hit and _match_text(clause_hit).strip().lower() == term.strip().lower():
             return base
-        suppressions.append(reason)
-    # Every occurrence of the matched term is covered by a named suppression.
+    # Every occurrence of the matched term is covered — by a named suppression or by
+    # the gate's own clause-level allow. That does not make the whole input safe:
+    # another keyword later in the same text can still be an order
+    # (``Build/Test/Publish. Pay the invoice.``), so rescan for one before returning
+    # ALLOW (AR round-5 finding 2).
+    later = _later_order(text, term, kw_set, oracle, prohibitive)
+    if later is not None:
+        return later
     return None
 
 

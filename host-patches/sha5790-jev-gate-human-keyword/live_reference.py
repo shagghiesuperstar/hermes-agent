@@ -151,8 +151,8 @@ def has_noun_after(text: str, pos: int) -> bool:
     return m.group(1).lower() in NOUN_AFTER
 
 
-def live_human_hit(text: str, keywords) -> dict | None:
-    """The measured live decision: a hit dict, or None for "not an order"."""
+def _first_live_match(text: str, keywords) -> str | None:
+    """The matched term of the first unsuppressed keyword, or None."""
     if not text:
         return None
     pattern = keyword_pattern(keywords)
@@ -162,14 +162,38 @@ def live_human_hit(text: str, keywords) -> dict | None:
             continue
         if has_noun_after(masked, match.end()):
             continue
-        return {
-            "hit": True,
-            "match": match.group(0),
-            "suppressed_by": "",
-            "reason": "human-only action \u2014 six-part ask to Shag via COS "
-            f"(matched: {match.group(0)!r})",
-        }
+        return match.group(0)
     return None
+
+
+def live_human_hit(text: str, keywords) -> str | None:
+    """The measured live CONTRACT: the matched term (``str``), or None.
+
+    The live module declares ``def _human_hit(t: str) -> str | None`` and returns
+    ``m.group(0)`` (jev_gate.py lines 63/78 on the gate host, sha256 prefix
+    ``e5eb32c2bc6c28e5``). This function is that contract, not a dict: an adapter
+    that reads a dict is a no-op on the real gate (AR round-5 finding 1). Use
+    :func:`live_human_hit_detail` only for reporting.
+    """
+    return _first_live_match(text, keywords)
+
+
+def live_human_hit_detail(text: str, keywords) -> dict | None:
+    """The measured live decision as a reporting dict, or None.
+
+    Diagnostics only — never the oracle for the install artifact, so a dict-shaped
+    stand-in cannot hide a contract mismatch.
+    """
+    term = _first_live_match(text, keywords)
+    if term is None:
+        return None
+    return {
+        "hit": True,
+        "match": term,
+        "suppressed_by": "",
+        "reason": "human-only action \u2014 six-part ask to Shag via COS "
+        f"(matched: {term!r})",
+    }
 
 
 def live_keywords(path: str = LIVE_KEYWORDS_FILE) -> list[str]:

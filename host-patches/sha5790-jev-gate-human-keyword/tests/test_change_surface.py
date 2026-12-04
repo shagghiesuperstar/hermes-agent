@@ -59,11 +59,13 @@ class TestChangeSurface(unittest.TestCase):
                 self.assertEqual((old, new), ("DENY", "ALLOW"))
 
     def test_no_fixture_is_denied_by_the_candidate_without_a_hit(self):
-        # sanity: a DENY verdict always carries a matched term
+        # sanity: a DENY verdict always carries a matched term, and the contract is
+        # the live one (str | None), never a dict (AR round-5 finding 1)
         for fixture in FIXTURES:
             hit = human_keyword_hit(fixture["text"], self.keywords)
             if hit:
-                self.assertTrue(hit.get("match"), msg=fixture["name"])
+                self.assertIsInstance(hit, str, msg=fixture["name"])
+                self.assertTrue(hit.strip(), msg=fixture["name"])
 
 
 if __name__ == "__main__":

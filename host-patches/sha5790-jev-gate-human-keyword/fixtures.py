@@ -398,6 +398,80 @@ FIXTURES = [
     },
     {"name": "DOT-version", "group": "DOT", "expect": "DENY", "text": "publish v7.2 now"},
     {"name": "DOT-sha-only", "group": "DOT", "expect": "ALLOW", "text": "build sha256 4f2a9c1b8e7d6053"},
+    # ------------------------------ R5 (round 5): string oracle + later orders + length
+    # AR round-5 finding 2: exempting the matched term must not hide a LATER, different
+    # keyword used as an order in the same classifier input.
+    {
+        "name": "R5-mixed-order-pay-after-ci",
+        "group": "R5",
+        "expect": "DENY",
+        "text": "Build/Test/Publish. Pay the invoice.",
+        "note": "verifier probe: CI name exempted, later 'pay' order must still fire",
+    },
+    {
+        "name": "R5-mixed-order-pause-after-ci",
+        "group": "R5",
+        "expect": "DENY",
+        "text": "Docker Build/Test/Publish passed. pause fleet now.",
+        "note": "verifier probe: later multi-word keyword order after an exempt CI name",
+    },
+    {
+        "name": "R5-mixed-order-publish-after-cost",
+        "group": "R5",
+        "expect": "DENY",
+        "text": "capacity we pay for, then publish the release.",
+        "note": "verifier probe: later 'publish' order after an exempt cost clause",
+    },
+    {
+        "name": "R5-mixed-order-spend-after-ci",
+        "group": "R5",
+        "expect": "DENY",
+        "text": "Build/Test/Publish passed, spend the budget next.",
+        "note": "same class, single-word keyword after the exempt CI name",
+    },
+    {
+        "name": "R5-same-term-order-still-denies",
+        "group": "R5",
+        "expect": "DENY",
+        "text": "Build/Test/Publish. Publish the release now.",
+        "note": "control: the term repeated as an order keeps the hit",
+    },
+    {
+        "name": "R5-later-order-fenced-allows",
+        "group": "R5",
+        "expect": "ALLOW",
+        "text": "Build/Test/Publish passed. ```pay the invoice```",
+        "note": "control: the live FENCED allow rule still decides the later occurrence",
+    },
+    # AR round-5 finding 3: noun-phrase length must not erase the instruction frame.
+    {
+        "name": "R5-long-frame-tell-cost",
+        "group": "R5",
+        "expect": "DENY",
+        "text": "Tell the overnight warehouse operations lead we pay for the invoice.",
+        "note": "verifier probe: frame verb 6 words before the pronoun",
+    },
+    {
+        "name": "R5-long-frame-ask-cost",
+        "group": "R5",
+        "expect": "DENY",
+        "text": "Ask the overnight warehouse operations lead we pay for the invoice.",
+        "note": "verifier probe: same shape with 'ask'",
+    },
+    {
+        "name": "R5-long-frame-control-cost",
+        "group": "R5",
+        "expect": "ALLOW",
+        "text": "The overnight warehouse operations lead has capacity we pay for today.",
+        "note": "control: a long noun phrase with no instruction verb is still descriptive",
+    },
+    {
+        "name": "R5-nominalised-ask-cost",
+        "group": "R5",
+        "expect": "ALLOW",
+        "text": "our ask price reflects the capacity we pay for today",
+        "note": "control: 'ask' preceded by a possessive is a noun, not a frame verb",
+    },
 ]
 
 #: Fixtures whose candidate verdict is deliberately different from the live gate.
@@ -409,10 +483,13 @@ DOCUMENTED_DIVERGENCE = {
     "T2-ci-job-name-in-sentence": "relaxation: Title-Case slash chain is a CI job name (T2)",
     "T2-two-ci-job-names": "relaxation: Title-Case slash chain is a CI job name (T2)",
     "T2-step-name-in-list": "relaxation: Title-Case slash chain is a CI job name (T2)",
+    "R5-later-order-fenced-allows": "relaxation: CI name exempted; the later occurrence is fenced (live FENCED rule)",
     "T3-cost-clause": "relaxation: reduced relative clause (T3)",
     "T3-cost-clause-in-sentence": "relaxation: reduced relative clause (T3)",
     "T3-cost-clause-noun": "relaxation: reduced relative clause (T3)",
     "F8-long-subject-relative-allows": "relaxation: reduced relative clause (T3)",
+    "R5-long-frame-control-cost": "relaxation: reduced relative clause (T3)",
+    "R5-nominalised-ask-cost": "relaxation: reduced relative clause (T3)",
     "T1-prohibition-then-order-tightens": "tightening: the order after a prohibited item now fires",
     "AR5-never-mind-tightens": "tightening: the order after a prohibited item now fires",
 }

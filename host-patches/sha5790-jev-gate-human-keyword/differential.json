@@ -1288,13 +1288,163 @@
    ],
    "documented": "",
    "note": ""
+  },
+  {
+   "name": "R5-mixed-order-pay-after-ci",
+   "group": "R5",
+   "text": "Build/Test/Publish. Pay the invoice.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "Publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": "verifier probe: CI name exempted, later 'pay' order must still fire"
+  },
+  {
+   "name": "R5-mixed-order-pause-after-ci",
+   "group": "R5",
+   "text": "Docker Build/Test/Publish passed. pause fleet now.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "Publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": "verifier probe: later multi-word keyword order after an exempt CI name"
+  },
+  {
+   "name": "R5-mixed-order-publish-after-cost",
+   "group": "R5",
+   "text": "capacity we pay for, then publish the release.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "pay",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": "verifier probe: later 'publish' order after an exempt cost clause"
+  },
+  {
+   "name": "R5-mixed-order-spend-after-ci",
+   "group": "R5",
+   "text": "Build/Test/Publish passed, spend the budget next.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "Publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": "same class, single-word keyword after the exempt CI name"
+  },
+  {
+   "name": "R5-same-term-order-still-denies",
+   "group": "R5",
+   "text": "Build/Test/Publish. Publish the release now.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "Publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": "control: the term repeated as an order keeps the hit"
+  },
+  {
+   "name": "R5-later-order-fenced-allows",
+   "group": "R5",
+   "text": "Build/Test/Publish passed. ```pay the invoice```",
+   "expect": "ALLOW",
+   "legacy": "DENY",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "live_match": "Publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "relaxation: CI name exempted; the later occurrence is fenced (live FENCED rule)",
+   "note": "control: the live FENCED allow rule still decides the later occurrence"
+  },
+  {
+   "name": "R5-long-frame-tell-cost",
+   "group": "R5",
+   "text": "Tell the overnight warehouse operations lead we pay for the invoice.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "pay",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": "verifier probe: frame verb 6 words before the pronoun"
+  },
+  {
+   "name": "R5-long-frame-ask-cost",
+   "group": "R5",
+   "text": "Ask the overnight warehouse operations lead we pay for the invoice.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "pay",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": "verifier probe: same shape with 'ask'"
+  },
+  {
+   "name": "R5-long-frame-control-cost",
+   "group": "R5",
+   "text": "The overnight warehouse operations lead has capacity we pay for today.",
+   "expect": "ALLOW",
+   "legacy": "DENY",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "live_match": "pay",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "relaxation: reduced relative clause (T3)",
+   "note": "control: a long noun phrase with no instruction verb is still descriptive"
+  },
+  {
+   "name": "R5-nominalised-ask-cost",
+   "group": "R5",
+   "text": "our ask price reflects the capacity we pay for today",
+   "expect": "ALLOW",
+   "legacy": "DENY",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "live_match": "pay",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "relaxation: reduced relative clause (T3)",
+   "note": "control: 'ask' preceded by a possessive is a noun, not a frame verb"
   }
  ],
  "summary": {
-  "fixtures": 85,
+  "fixtures": 95,
   "legacy_mismatch": 0,
   "candidate_mismatch": 0,
-  "change_surface": 13,
+  "change_surface": 16,
   "undocumented_divergence": 0
  }
 }
