@@ -18,13 +18,15 @@ Safety, in order:
    sealed-only merge-path stops.
 3. Each edit is anchored on exact source text.  An anchor that does not match exactly once is
    a refusal, not a guess.
-4. The rc-15 call site is rewritten with the identifier that is actually IN SCOPE in the
-   enclosing function (resolved from the source, not hardcoded ``card_id``), and a local the
-   rewrite would delete is only deleted when nothing else in that function reads it.
+4. The rc-15 call site is rewritten with the identifier that is actually IN SCOPE AT THE
+   RETURN (resolved from the source, position-aware: a name assigned only AFTER the return is
+   not in scope there), and a folded local is only deleted when nothing else in that function
+   reads it -- including the lines the rewrite keeps.
 5. A timestamped backup is written next to the file and its sha is read back.
-6. The result must parse and compile, must define the new helpers, must route the rc-15 branch
-   through ``not_on_allowlisted_board(<in-scope id>)``, must leave no known-false rule comment
-   behind, and must still define every function and method the input defined.
+6. The result must parse and compile, must DEFINE every helper it calls (AST definition plus a
+   call-compatible signature, not a mention in a comment), must route the rc-15 branch through
+   ``not_on_allowlisted_board(<in-scope id>)``, must leave no known-false rule comment behind,
+   and must still define every function and method the input defined.
 7. Only then is the patched text moved into place, and the new sha is printed for read-back.
 
 Usage::
@@ -67,7 +69,7 @@ SEALED_ONLY_SYMBOLS = (
 # Symbols a ported file must still define, keyed by the revision it was ported FROM.
 LINEAGE_FUNCTIONS: dict[str, tuple[str, ...]] = {SEALED_SHA256: SEALED_ONLY_SYMBOLS}
 
-# The root db IS the default board (hermes_cli/kanban_db_workspace.py:121) and the gate's own
+# The root db IS the default board (hermes_cli/kanban_db_workspace.py:128) and the gate's own
 # board_label() names it ``root`` -- the provenance label the verdict records.  The allowlist
 # entry uses that same name, so an allowlisted board and a board DIRECTORY called ``default``
 # can never be confused with each other in the refusal sentence.
@@ -190,20 +192,14 @@ TRUE_CLAIM_HOMED = "Historically a root-DB card could never receive a verdict"
 F8_HEADER = "# --- F8 trust anchor:"
 FALSE_CLAIM_F8 = "anywhere else is never read"
 TRUE_CLAIM_F8 = "No read outside this constant can produce a verdict"
-F8_BLOCK = """# --- F8 trust anchor: the board allowlist is a CODE CONSTANT (t_6462e418, mechanism from t_5cc8f7d3 bundle-r3) ---
-# At uid 501 a worker can write an env var, a glob target, a state file, a sealed byte copy and
-# the `uchg` flag alike, so none of those can anchor trust. The decision `--merge-check` makes
-# opens ONLY the boards named here: a card the gate cannot find on one of them is refused
-# (rc 15) and no other db can change that verdict. Adding a board is a code change plus a
-# reseal, which is an operator action. Tests monkeypatch this attribute in-process; there is
-# deliberately no environment route to it.
-#
-# SHA-5777 correction: that third sentence used to say the gate reads no card outside this
-# constant. That stopped being true when the rc-15 message gained a locator
-# (card_board_on_disk()): to name WHERE the card lives, the refusal branch reads that card's
-# row out of the other local board dbs, read-only (`mode=ro`), AFTER the refusal is already
-# decided, and only to build the sentence. No read outside this constant can produce a verdict.
-"""
+# Clause boundaries scanned for when isolating the sentence that carries the claim.  The
+# corrected sentence replaces the separator too, so it starts a sentence: "here; a card ...
+# never read." becomes "here. No read outside this constant can produce a verdict."
+F8_CLAUSE_SEPARATORS = (". ", "; ", ": ")
+# The same promise in other words ("... is ever read", "... is not read").  The sealed r9
+# revision is not readable from this hand, so the port cannot know every wording: a claim it
+# does not recognise exactly is a REFUSAL, never "nothing to correct" (AR finding F4).
+F8_READ_PROMISE_RE = re.compile(r"(?i)\b(?:never|ever|nowhere|not)\b[^.;]{0,60}\bread\b")
 
 ALLOWLIST_RE = re.compile(
     r"^(?P<indent>[ \t]*)GATE_BOARD_ALLOWLIST[^\n=]*=\s*\(\s*$", re.MULTILINE
@@ -290,12 +286,8 @@ def _referenced(node) -> set[str]:
     return {n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
 
 
-def _bound_names(func, tree: ast.Module) -> set[str]:
-    """Names bound inside ``func`` plus module-level bindings and builtins.
-
-    Deliberately NOT every function's locals: an over-broad answer here is what lets a
-    NameError through a scope check.
-    """
+def _module_bindings(tree: ast.Module) -> set[str]:
+    """Names bound at module level (imports, defs/classes, plain assignments) + builtins."""
     names: set[str] = set(dir(builtins))
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -303,36 +295,139 @@ def _bound_names(func, tree: ast.Module) -> set[str]:
         elif isinstance(node, (ast.Import, ast.ImportFrom)):
             for alias in node.names:
                 names.add((alias.asname or alias.name).split(".")[0])
-        elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             for tgt in targets:
                 for sub in ast.walk(tgt):
                     if isinstance(sub, ast.Name):
                         names.add(sub.id)
-    if func is None:
-        return names
+    return names
+
+
+def _module_defs(tree: ast.Module) -> dict[str, ast.AST]:
+    """Top-level definition node by name: defs, classes, assignments and imports.
+
+    This is what "the gate defines X" MUST mean: a name that appears only in a comment or a
+    string is not a definition, and a patch whose helper calls it dies with NameError on the
+    refusal path (AR finding F1).
+    """
+    defs: dict[str, ast.AST] = {}
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            defs.setdefault(node.name, node)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                defs.setdefault((alias.asname or alias.name).split(".")[0], node)
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for tgt in targets:
+                for sub in ast.walk(tgt):
+                    if isinstance(sub, ast.Name):
+                        defs.setdefault(sub.id, node)
+    return defs
+
+
+def _accepts_positional(func, nargs: int) -> bool:
+    """True when ``func`` can be called with exactly ``nargs`` positional arguments."""
+    args = func.args
+    positional = list(args.posonlyargs) + list(args.args)
+    required = len(positional) - len(args.defaults)
+    if required > nargs:
+        return False
+    if args.vararg is None and nargs > len(positional):
+        return False
+    for _, default in zip(args.kwonlyargs, args.kw_defaults):
+        if default is None:  # a required keyword-only argument cannot be filled positionally
+            return False
+    return True
+
+
+def _enclosing_functions(tree: ast.Module, lineno: int) -> list:
+    """Every function whose body spans ``lineno``, outermost first."""
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            end = getattr(node, "end_lineno", None) or node.lineno
+            if node.lineno <= lineno <= end:
+                found.append(node)
+    found.sort(key=lambda n: n.lineno)
+    return found
+
+
+def _own_bindings(func, before: int | None = None) -> set[str]:
+    """Names bound in ``func``'s OWN scope, optionally only strictly above line ``before``.
+
+    Does not descend into nested scopes: a nested ``def``'s locals are not bound here and a
+    comprehension/``lambda`` target never escapes.  ``AugAssign`` is a READ, not a binding.
+    """
+    names: set[str] = set()
     args = func.args
     for arg in list(args.posonlyargs) + list(args.args) + list(args.kwonlyargs):
         names.add(arg.arg)
     for arg in (args.vararg, args.kwarg):
         if arg is not None:
             names.add(arg.arg)
-    for node in ast.walk(func):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            names.add(node.name)
-        targets = []
-        if isinstance(node, ast.Assign):
-            targets = node.targets
-        elif isinstance(node, (ast.AnnAssign, ast.AugAssign)):
-            targets = [node.target]
-        elif isinstance(node, (ast.For, ast.AsyncFor)):
-            targets = [node.target]
-        elif isinstance(node, ast.withitem) and node.optional_vars is not None:
-            targets = [node.optional_vars]
-        for tgt in targets:
-            for sub in ast.walk(tgt):
-                if isinstance(sub, ast.Name):
-                    names.add(sub.id)
+
+    def ok(node) -> bool:
+        return before is None or getattr(node, "lineno", 0) < before
+
+    def add_target(target) -> None:
+        for sub in ast.walk(target):
+            if isinstance(sub, ast.Name):
+                names.add(sub.id)
+
+    def visit(node) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                if ok(child):
+                    names.add(child.name)
+                continue  # its body is a different scope
+            if isinstance(child, (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp,
+                                  ast.GeneratorExp)):
+                continue
+            if isinstance(child, ast.Assign):
+                if ok(child):
+                    for tgt in child.targets:
+                        add_target(tgt)
+            elif isinstance(child, ast.AnnAssign):
+                if ok(child) and child.value is not None:
+                    add_target(child.target)
+            elif isinstance(child, (ast.For, ast.AsyncFor)):
+                if ok(child):
+                    add_target(child.target)
+            elif isinstance(child, (ast.With, ast.AsyncWith)):
+                if ok(child):
+                    for item in child.items:
+                        if item.optional_vars is not None:
+                            add_target(item.optional_vars)
+            elif isinstance(child, (ast.Import, ast.ImportFrom)):
+                if ok(child):
+                    for alias in child.names:
+                        names.add((alias.asname or alias.name).split(".")[0])
+            elif isinstance(child, ast.ExceptHandler):
+                if ok(child) and child.name:
+                    names.add(child.name)
+            elif isinstance(child, ast.NamedExpr):
+                if ok(child):
+                    add_target(child.target)
+            visit(child)
+
+    visit(func)
+    return names
+
+
+def _scope_at(tree: ast.Module, lineno: int) -> set[str]:
+    """Names definitely bound when execution reaches ``lineno``.
+
+    POSITION-AWARE in the innermost function: only bindings strictly above ``lineno`` count, so
+    a name assigned after the rc-15 return is not "in scope" at the return.  That shape is AR
+    finding F2: the rewrite compiled clean and raised NameError on the refusal path (rc 19
+    instead of rc 15).  Enclosing functions are already running, so all their bindings count.
+    """
+    names = _module_bindings(tree)
+    enclosing = _enclosing_functions(tree, lineno)
+    for index, func in enumerate(enclosing):
+        names |= _own_bindings(func, None if index < len(enclosing) - 1 else lineno)
     return names
 
 
@@ -370,12 +465,12 @@ def _rc15_call(text: str) -> tuple[str, ast.Call]:
         )
     arg = call.args[0].id
     func = _function_at(tree, call.lineno)
-    if func is None or arg not in _bound_names(func, tree):
+    if func is None or arg not in _scope_at(tree, call.lineno):
         raise Refusal(
             EXIT_VERIFY,
-            "post-condition: not_on_allowlisted_board(%s) is called outside the scope that "
-            "binds %s -- the refusal path would raise NameError instead of returning rc 15"
-            % (arg, arg),
+            "post-condition: not_on_allowlisted_board(%s) is called where %s is not bound "
+            "above the call -- the refusal path would raise NameError instead of returning "
+            "rc 15" % (arg, arg),
         )
     return arg, call
 
@@ -417,6 +512,42 @@ def edit_allowlist(text: str) -> tuple[str, bool]:
     return text[: m.end()] + "\n" + entry + text[m.end() :], True
 
 
+def _require_helper_dependencies(text: str, code: int) -> None:
+    """Refuse unless every name the inserted helper block USES is really defined by ``text``.
+
+    A mention is not a definition: at head bf8851df a target whose ``_load_card_in`` had been
+    renamed (the old name surviving only in a comment) passed a ``re.search`` presence check,
+    the port reported success, and the patched gate answered rc 19 NameError on the refusal
+    path (AR finding F1).  Signatures are checked too, so the call the block makes can actually
+    be made: ``builder_lookup_dbs()``, ``board_label(db)``, ``_load_card_in(db, task_id)``.
+    """
+    tree = _parse(text, code, "input gate")
+    defs = _module_defs(tree)
+    for name, nargs in (("builder_lookup_dbs", 0), ("board_label", 1), ("_load_card_in", 2)):
+        node = defs.get(name)
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            raise Refusal(
+                code,
+                "sealed gate does not define %s(); the report helper this port inserts calls "
+                "it, so the refusal path would raise NameError instead of returning rc 15. "
+                "A mention in a comment is not a definition.  refusing" % name,
+            )
+        if not _accepts_positional(node, nargs):
+            raise Refusal(
+                code,
+                "%s() in the sealed gate cannot be called with %d positional argument(s), so "
+                "the report helper this port inserts would raise TypeError on the refusal "
+                "path; refusing to guess its signature" % (name, nargs),
+            )
+    for name in ("GATE_BOARD_ALLOWLIST", "Path", "sqlite3"):
+        if name not in defs:
+            raise Refusal(
+                code,
+                "sealed gate does not define %s; the report helper this port inserts reads "
+                "it, so a board could not be named without guessing; refusing" % name,
+            )
+
+
 def edit_helpers(text: str, source_sha: str) -> tuple[str, bool]:
     if MARKER_RE.search(text) and "def not_on_allowlisted_board(" in text:
         return text, False
@@ -427,14 +558,7 @@ def edit_helpers(text: str, source_sha: str) -> tuple[str, bool]:
             "`def board_dbs() -> list[Path]:` anchor matched %d times (need exactly 1)"
             % len(matches),
         )
-    for name in ("_load_card_in", "gate_allowlist", "_BOARD_SCAN_ROOT", "builder_lookup_dbs",
-                 "board_label"):
-        if not re.search(r"\b%s\b" % re.escape(name), text):
-            raise Refusal(
-                EXIT_ANCHOR,
-                "sealed gate does not define %s, so a board cannot be named without guessing; "
-                "refusing" % name,
-            )
+    _require_helper_dependencies(text, EXIT_ANCHOR)
     m = matches[0]
     block = HELPERS.lstrip("\n").replace("__SOURCE_SHA__", source_sha)
     return text[: m.start()] + block + "\n\n" + text[m.start() :], True
@@ -505,13 +629,15 @@ def edit_rc15(text: str, facts: dict) -> tuple[str, bool]:
         if m:
             folded[m.group(1)] = i
     interpolated = _interpolated_names(node.value)
-    bound = _bound_names(func, tree)
+    bound = _scope_at(tree, ret + 1)
     in_scope = sorted(n for n in interpolated if n in bound and n not in folded)
     if len(in_scope) != 1:
         raise Refusal(
             EXIT_ANCHOR,
             "cannot determine the card id in scope at the rc-15 return (line %d in %s()): "
-            "the message interpolates %s, of which %s are bound there; refusing to guess"
+            "the message interpolates %s, of which %s are bound ABOVE that return; refusing "
+            "to guess (a name bound only after the return raises NameError there, so the gate "
+            "would answer rc 19 instead of rc 15)"
             % (ret + 1, func.name, sorted(interpolated) or "nothing", in_scope or "none"),
         )
     card_arg = in_scope[0]
@@ -524,17 +650,32 @@ def edit_rc15(text: str, facts: dict) -> tuple[str, bool]:
     # A folded ``names``/``tail`` assignment may only be DELETED when nothing else in the same
     # function reads it.  The prior port deleted it unconditionally, so a later branch that
     # reused the local raised NameError (rc 19) instead of the intended rc 15 (AR finding 3).
-    keep: set[str] = set()
+    # The test is transitive: a KEPT line (``tail``, read by a later branch) still reads
+    # ``names``, so ``names`` has to be kept too or the post-condition is right to refuse.
+    keep_lines: set[int] = set()
     if folded:
         t_tree = _parse(tentative, EXIT_VERIFY, "tentative patch")
         t_func = _function_at(t_tree, start + 1)
         still_used = _referenced(t_func) if t_func is not None else set()
-        keep = {name for name in folded if name in still_used}
-    kept_lines = [lines[i] for name, i in sorted(folded.items(), key=lambda kv: kv[1])
-                  if name in keep]
+        for name, i in folded.items():
+            if name in still_used:
+                keep_lines.add(i)
+        grew = True
+        while grew:
+            grew = False
+            for name, i in folded.items():
+                if i in keep_lines:
+                    continue
+                for j in keep_lines:
+                    if re.search(r"\b%s\b" % re.escape(name), lines[j].split("#", 1)[0]):
+                        keep_lines.add(i)
+                        grew = True
+                        break
+
+    kept_lines = [lines[i] for i in sorted(keep_lines)]
     new_lines = lines[:start] + kept_lines + [replacement] + lines[end + 1 :]
-    facts["deleted_locals"] = sorted(set(folded) - keep)
-    facts["kept_locals"] = sorted(keep)
+    facts["deleted_locals"] = sorted(n for n, i in folded.items() if i not in keep_lines)
+    facts["kept_locals"] = sorted(n for n, i in folded.items() if i in keep_lines)
     return "".join(new_lines), True
 
 
@@ -564,31 +705,102 @@ def _comment_run(lines: list[str], head: int) -> int:
     return end
 
 
+def _comment_run_text(lines: list[str], head: int, end: int) -> str:
+    """The comment run as one line of prose (wraps joined, comment markers stripped)."""
+    return " ".join(line.lstrip("#").strip() for line in lines[head : end + 1])
+
+
+def _claim_clause(run: str) -> tuple[int, int, str] | None:
+    """(start, stop, separator) of the sentence in ``run`` that carries the false promise.
+
+    ``start`` reaches back over the clause separator so it can be replaced by the sentence
+    boundary the correction needs: ``"… here; a card … never read."`` must become
+    ``"… here. No read outside this constant can produce a verdict."``, never ``"here; No …"``.
+    """
+    hit = run.find(FALSE_CLAIM_F8)
+    if hit < 0:
+        return None
+    start, separator_seen = 0, ""
+    for separator in F8_CLAUSE_SEPARATORS:
+        found = run.rfind(separator, 0, hit)
+        if found >= 0 and found >= start:
+            start, separator_seen = found, separator
+    stop = run.find(". ", hit)
+    stop = len(run) if stop < 0 else stop + 1
+    return start, stop, separator_seen
+
+
 def edit_f8(text: str, facts: dict) -> tuple[str, bool, str]:
-    """Correct the F8 trust-anchor sentence that the new locator makes false (AR finding 4)."""
+    """Correct ONLY the F8 clause the new locator makes false (AR findings F3/F4).
+
+    This is a surgical edit, not a paragraph transplant: the sealed revision's trust-anchor
+    comment may carry sentences this port has never seen, and they must survive byte for byte.
+    At head bf8851df the whole paragraph was replaced with r8-era text, so a target-only
+    sentence was silently deleted while the port reported success.
+    """
     if TRUE_CLAIM_F8 in text:
         facts["f8"] = "already correct"
         return text, False, "already corrected"
     lines = text.splitlines(keepends=True)
     hits = [i for i, line in enumerate(lines) if line.startswith(F8_HEADER)]
-    if len(hits) == 1:
-        head = hits[0]
-        end = _comment_run(lines, head)
-        run = " ".join(line.lstrip("# ").strip() for line in lines[head : end + 1])
-        if FALSE_CLAIM_F8 in run and (end - head) <= 20:
-            # The claim spans a line-wrap, so the WHOLE paragraph is replaced; replacing only
-            # the line the phrase happens to land on leaves half a sentence behind.
-            facts["f8"] = "corrected"
-            return "".join(lines[:head]) + F8_BLOCK + "".join(lines[end + 1 :]), True, "corrected"
-    if FALSE_CLAIM_F8 in text:
+    if len(hits) > 1:
         raise Refusal(
             EXIT_ANCHOR,
-            "the phrase %r survives outside the F8 block this port rewrites; the trust-anchor "
-            "sentence has moved and this port will not guess. Inspect the F8 comment by hand."
-            % FALSE_CLAIM_F8,
+            "the F8 trust-anchor header matched %d times (need exactly 1); refusing to guess "
+            "which paragraph states the rule" % len(hits),
+        )
+    if hits:
+        head = hits[0]
+        end = _comment_run(lines, head)
+        run = _comment_run_text(lines, head, end)
+        span = _claim_clause(run)
+        if span is not None:
+            start, stop, separator_seen = span
+            offset = 0
+            for k in range(head, end + 1):
+                piece = lines[k].lstrip("#").strip()
+                piece_start, piece_stop = offset, offset + len(piece)
+                if start >= piece_start and stop <= piece_stop:
+                    raw = lines[k]
+                    position = raw.find(piece)
+                    if position < 0:  # pragma: no cover - the run text came from this line
+                        break
+                    begin, finish = position + (start - piece_start), position + (stop - piece_start)
+                    boundary = ". " if separator_seen else ""
+                    new_line = raw[:begin] + boundary + TRUE_CLAIM_F8 + "." + raw[finish:]
+                    rewritten = list(lines)
+                    rewritten[k] = new_line
+                    facts["f8"] = "corrected"
+                    return (
+                        "".join(rewritten),
+                        True,
+                        "corrected (one clause; every other line of the paragraph is "
+                        "byte-identical)",
+                    )
+                offset = piece_stop + 1
+            raise Refusal(
+                EXIT_ANCHOR,
+                "the F8 sentence this port corrects wraps across more than one comment line, "
+                "so a byte-preserving single-line correction is not possible here; edit this "
+                "paragraph by hand and re-run with the claim already corrected.  refusing",
+            )
+        if F8_READ_PROMISE_RE.search(run):
+            raise Refusal(
+                EXIT_ANCHOR,
+                "the F8 trust-anchor paragraph still promises something about what the gate "
+                "READS, in wording this port does not recognise, so it cannot correct it "
+                "without guessing. Paragraph: %r. Rewrite that sentence to %r and re-run."
+                % (run, TRUE_CLAIM_F8),
+            )
+    elif FALSE_CLAIM_F8 in text or F8_READ_PROMISE_RE.search(text):
+        raise Refusal(
+            EXIT_ANCHOR,
+            "the F8 read promise survives outside the F8 block this port corrects; the "
+            "trust-anchor sentence has moved and this port will not guess. Inspect the F8 "
+            "comment by hand.",
         )
     facts["f8"] = "claim absent"
-    return text, False, "no F8 'never read' claim present, nothing to correct"
+    return text, False, "no F8 read-promise claim present, nothing to correct"
 
 
 def transform(text: str, source_sha: str) -> tuple[str, list[str], dict]:
@@ -622,6 +834,7 @@ def verify(before: str, after: str, facts: dict) -> None:
     ):
         if needed not in after:
             raise Refusal(EXIT_VERIFY, "post-condition missing: %s" % needed)
+    _require_helper_dependencies(after, EXIT_VERIFY)
     marker = MARKER_RE.search(after)
     if marker is None or marker.group(1) != facts["source_sha"]:
         raise Refusal(
@@ -692,6 +905,7 @@ def verify_already_ported(text: str, source_sha: str) -> None:
     ):
         if needed not in text:
             raise Refusal(EXIT_VERIFY, "post-condition missing: %s" % needed)
+    _require_helper_dependencies(text, EXIT_VERIFY)
     _rc15_call(text)
     if FALSE_CLAIM_F8 in text:
         raise Refusal(

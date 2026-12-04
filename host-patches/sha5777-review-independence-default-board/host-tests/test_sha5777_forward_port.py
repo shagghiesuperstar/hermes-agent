@@ -26,6 +26,22 @@ them has a test here:
 
 Plus the original contract: unaccepted sha refused with the file byte-identical; apply backs
 up, patches and reads back; missing or ambiguous anchors refuse; ``--check`` writes nothing.
+
+SHA-5794 confirmed six findings against head bf8851df.  This round's tests ("this round"):
+
+* F1 a helper the patch calls may be renamed in the target with the old name left in a COMMENT --
+  the port reported success and the patched gate then answered rc 19 NameError.  Closed by
+  requiring an AST definition with a call-compatible signature, on both the apply and the
+  already-ported path;
+* F2 the refusal message could interpolate a name bound only AFTER the return -- same rc 19
+  outcome.  Closed by position-aware scope: only bindings above the return count;
+* F3 the F8 paragraph was REPLACED with r8-era text, deleting target-only sentences.  Closed by a
+  one-clause surgical edit that leaves every other line byte-identical (and by keeping the locals
+  a kept line still reads);
+* F4 a REWORDED false promise ("... is ever read") was reported as "nothing to correct".  Closed
+  by refusing (exit 4) any read promise the port does not recognise word for word;
+* F5 the ``kanban_db_workspace.py`` citation named line 121 (blank); the claim is at 128;
+* F6 the served PR body still claimed no check had been reported on the head.
 """
 from __future__ import annotations
 
@@ -126,6 +142,73 @@ def variant_no_interpolation() -> str:
         "            )\n"
     )
     return "".join(lines[:idx]) + replacement + "".join(lines[idx + 7 :])
+
+
+def _f8_run(lines: list[str]) -> tuple[int, int]:
+    """(first, last) line indexes of the contiguous F8 comment run."""
+    head = next(i for i, ln in enumerate(lines) if ln.startswith("# --- F8 trust anchor:"))
+    end = head
+    while end + 1 < len(lines) and lines[end + 1].startswith("#"):
+        end += 1
+    return head, end
+
+
+def variant_helper_renamed() -> str:
+    """AR F1: the helper the port inserts calls exists only as a COMMENT, not a definition.
+
+    ``_load_card_in`` is renamed, so the patch's ``card_board_on_disk()`` would raise NameError
+    on the refusal path -- but the old name survives in a comment, which is exactly what the
+    text-presence check used to accept.
+    """
+    text = FIXTURE.read_text()
+    sig = "def _load_card_in(db: Path, task_id: str) -> dict | None:"
+    assert sig in text
+    return text.replace(
+        sig,
+        "# renamed; this used to be called _load_card_in(db, task_id)\n"
+        "def _load_card_in_moved(db: Path, task_id: str) -> dict | None:",
+        1,
+    )
+
+
+def variant_late_binding() -> str:
+    """AR F2: the refusal message interpolates a name bound only AFTER the return."""
+    lines = FIXTURE.read_text().splitlines(keepends=True)
+    idx, block = _rc15_block(lines)
+    rewired = block.replace("{card_id}", "{late_id}")
+    assert rewired != block
+    new_block = rewired + "        late_id = card_id\n"
+    return "".join(lines[:idx]) + new_block + "".join(lines[idx + 7 :])
+
+
+def variant_f8_extra_sentence() -> str:
+    """AR F3: a target-only sentence inside the F8 run must survive the correction."""
+    lines = FIXTURE.read_text().splitlines(keepends=True)
+    head, _ = _f8_run(lines)
+    extra = "# R9_EXTRA_SENTENCE must survive a byte-preserving edit.\n"
+    return "".join(lines[: head + 1]) + extra + "".join(lines[head + 1 :])
+
+
+def variant_f8_reworded_claim() -> str:
+    """AR F4: the same false promise, in different words."""
+    text = FIXTURE.read_text()
+    old = "a card that resolves anywhere else is never read"
+    new = "a card that resolves on no other board is ever read"
+    assert old in text
+    return text.replace(old, new, 1)
+
+
+def variant_tail_read_later() -> str:
+    """AR F3 (transitive): a kept ``tail`` line reads ``names``, so BOTH must be kept."""
+    lines = FIXTURE.read_text().splitlines(keepends=True)
+    idx, _ = _rc15_block(lines)
+    usage = "        _RC15_TAIL.append(tail)\n"
+    return (
+        "".join(lines[: idx + 7])
+        + usage
+        + "".join(lines[idx + 7 :])
+        + "\n\n_RC15_TAIL: list[str] = []\n"
+    )
 
 
 class ForwardPort(unittest.TestCase):
@@ -346,7 +429,131 @@ class ForwardPort(unittest.TestCase):
         text = self.gate.read_text()
         self.assertNotIn("anywhere else is never read", text)
         self.assertIn("No read outside this constant can produce a verdict", text)
-        self.assertIn("The decision `--merge-check` makes", text)
+        self.assertIn("`--merge-check` therefore opens ONLY", text)
+
+    # -- AR F1 (this round): a name in a comment is not a definition ---------------------
+    def test_helper_that_exists_only_as_a_comment_is_refused(self):
+        """Measured at head bf8851df: rc 0, then the patched gate answered rc 19 NameError."""
+        self.gate.write_text(variant_helper_renamed())
+        changed = sha(self.gate)
+        before = self.gate.read_bytes()
+        proc = run_port(self.gate, "--apply", allow_sha=changed)
+        self.assertEqual(proc.returncode, 4, proc.stdout + proc.stderr)
+        self.assertIn("_load_card_in", proc.stderr)
+        self.assertIn("does not define", proc.stderr)
+        self.assertEqual(self.gate.read_bytes(), before)
+        self.assertEqual(list(self.dir.glob("*bak-sha5777*")), [])
+
+    def test_helper_with_an_incompatible_signature_is_refused(self):
+        """A definition with the right NAME but the wrong call shape is still a refusal."""
+        text = FIXTURE.read_text().replace(
+            "def _load_card_in(db: Path, task_id: str) -> dict | None:",
+            "def _load_card_in(*, db: Path, task_id: str) -> dict | None:",
+            1,
+        )
+        self.gate.write_text(text)
+        changed = sha(self.gate)
+        proc = run_port(self.gate, "--apply", allow_sha=changed)
+        self.assertEqual(proc.returncode, 4, proc.stdout + proc.stderr)
+        self.assertIn("cannot be called with 2 positional", proc.stderr)
+        self.assertEqual(sha(self.gate), changed)
+
+    def test_a_ported_file_that_lost_a_helper_is_not_reported_as_patched(self):
+        """The idempotent path runs the same dependency check, so it cannot bless a broken file."""
+        self.assertEqual(run_port(self.gate, "--apply", allow_sha=self.original).returncode, 0)
+        ported = self.gate.read_text().replace(
+            "def _load_card_in(db: Path, task_id: str) -> dict | None:",
+            "# _load_card_in was renamed away by a later edit\n"
+            "def _load_card_in_v2(db: Path, task_id: str) -> dict | None:",
+            1,
+        )
+        self.gate.write_text(ported)
+        before = self.gate.read_bytes()
+        proc = run_port(self.gate, "--apply", allow_sha=self.original)
+        self.assertEqual(proc.returncode, 5, proc.stdout + proc.stderr)
+        self.assertIn("_load_card_in", proc.stderr)
+        self.assertEqual(self.gate.read_bytes(), before)
+
+    # -- AR F2 (this round): scope is POSITION-aware -------------------------------------
+    def test_late_binding_is_not_in_scope_at_the_return(self):
+        """Measured at head bf8851df: rc 0 "rewired (late_id)", then rc 19 NameError."""
+        self.gate.write_text(variant_late_binding())
+        changed = sha(self.gate)
+        before = self.gate.read_bytes()
+        proc = run_port(self.gate, "--apply", allow_sha=changed)
+        self.assertEqual(proc.returncode, 4, proc.stdout + proc.stderr)
+        self.assertIn("cannot determine the card id in scope", proc.stderr)
+        self.assertIn("late_id", proc.stderr)
+        self.assertEqual(self.gate.read_bytes(), before)
+
+    # -- AR F3 (this round): the F8 edit is surgical, not a paragraph transplant ----------
+    def test_f8_correction_preserves_the_rest_of_the_paragraph(self):
+        """Measured at head bf8851df: rc 0, the target-only sentence was gone."""
+        source = variant_f8_extra_sentence()
+        self.gate.write_text(source)
+        changed = sha(self.gate)
+        proc = run_port(self.gate, "--apply", allow_sha=changed)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        after = self.gate.read_text()
+        self.assertIn("R9_EXTRA_SENTENCE must survive a byte-preserving edit.", after)
+        before_head, before_end = _f8_run(source.splitlines(keepends=True))
+        after_lines = after.splitlines(keepends=True)
+        after_head, after_end = _f8_run(after_lines)
+        before_run = source.splitlines(keepends=True)[before_head : before_end + 1]
+        after_run = after_lines[after_head : after_end + 1]
+        self.assertEqual(len(after_run), len(before_run))
+        differing = [i for i, (a, b) in enumerate(zip(before_run, after_run)) if a != b]
+        self.assertEqual(len(differing), 1, differing)
+        self.assertIn("never read", before_run[differing[0]])
+        self.assertIn("the boards named here", after_run[differing[0]])
+        self.assertIn("opens ONLY", after_run[differing[0] - 1])
+        self.assertIn("Adding a board is a", after_run[differing[0]])
+        for i, (a, b) in enumerate(zip(before_run, after_run)):
+            if i != differing[0]:
+                self.assertEqual(a, b)
+
+    # -- AR F4 (this round): a reworded promise is a refusal, not "nothing to correct" ---
+    def test_f8_reworded_claim_is_refused(self):
+        """Measured at head bf8851df: rc 0, "no F8 'never read' claim present"."""
+        self.gate.write_text(variant_f8_reworded_claim())
+        changed = sha(self.gate)
+        before = self.gate.read_bytes()
+        proc = run_port(self.gate, "--apply", allow_sha=changed)
+        self.assertEqual(proc.returncode, 4, proc.stdout + proc.stderr)
+        self.assertIn("F8", proc.stderr)
+        self.assertIn("ever read", proc.stderr)
+        self.assertEqual(self.gate.read_bytes(), before)
+
+    # -- AR F3 (this round, transitive): a kept line keeps what it reads ------------------
+    def test_a_kept_line_also_keeps_the_locals_it_reads(self):
+        """``tail`` is kept because a later branch reads it; ``names`` is read by ``tail``."""
+        self.gate.write_text(variant_tail_read_later())
+        changed = sha(self.gate)
+        proc = run_port(self.gate, "--apply", allow_sha=changed)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        text = self.gate.read_text()
+        self.assertIn("names = non_allowlisted_slugs()", text)
+        self.assertIn('tail = f" (non-allowlisted board', text)
+        home = Path(self.tmp.name) / "home4"
+        (home / ".hermes").mkdir(parents=True)
+        with mock.patch.dict(os.environ, {"HOME": str(home)}, clear=False):
+            for var in ("RI_BOARD_DBS", "HERMES_KANBAN_DB"):
+                os.environ.pop(var, None)
+            mod = load_gate(self.gate, "sha5777_tail_gate")
+            rc, msg = mod._merge_check("t_absent")
+        self.assertEqual(rc, 15, msg)
+
+    # -- AR F5 (this round): the citation points at the line that carries the claim -------
+    def test_the_workspace_citation_points_at_the_claim(self):
+        port_src = PORT.read_text()
+        gate_test_src = (PKG / "host-tests" / "test_sha5777_default_board_gate.py").read_text()
+        for src in (port_src, gate_test_src):
+            self.assertIn("kanban_db_workspace.py:128", src)
+            self.assertNotIn("kanban_db_workspace.py:121", src)
+        workspace = PKG.parents[1] / "hermes_cli" / "kanban_db_workspace.py"
+        if workspace.is_file():  # absent in a host-only checkout
+            lines = workspace.read_text().splitlines()
+            self.assertIn("default board at", lines[127])  # line 128, 1-based
 
     def test_f8_claim_outside_the_named_block_is_refused(self):
         text = self.gate.read_text().replace(

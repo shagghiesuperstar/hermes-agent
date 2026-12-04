@@ -2,7 +2,7 @@
 
 Defect: ``GATE_BOARD_ALLOWLIST`` named only board directories
 (``~/.hermes/kanban/boards/<slug>/kanban.db``), but the default board is the home-root db
-``~/.hermes/kanban.db`` (hermes_cli/kanban_db_workspace.py:121).  ``--merge-check`` therefore
+``~/.hermes/kanban.db`` (hermes_cli/kanban_db_workspace.py:128).  ``--merge-check`` therefore
 answered rc 15 ``not on an allowlisted board`` for every card on the default board -- a
 bookkeeping refusal, not an evidence one (measured on scooby 2026-12-02, t_9f97aa4c /
 t_ef2244d1; reproduced on pi 2026-12-04, root-db card t_0fd4ed7f).
