@@ -1,310 +1,266 @@
-# SHA-5790 — Jev gate HUMAN keyword: comma prohibitions, CI job names, annotation
+# SHA-5790 — jev-gate HUMAN keyword: comma prohibitions, CI job names, cost clauses
 
-**Rework v2 — addresses all seven AR findings.** Candidate + tests + installer only:
-no live file edited, no service restarted, nothing merged. Engine: deepseek, hand: pi.
+Candidate plus tests only. The live `jev_gate.py` on the gate host was **not** edited
+and the `:8755` service was **not** restarted by this work.
 
-Branch: `shag/sha-5790-fix-jev-gate-human-keyword-fires-on-comma-list` (draft PR against
-`shagghiesuperstar/hermes-agent`).
+Round 3 answers the AR review on `65181c1e94`. Finding-by-finding verdicts are in
+[`AR_RESPONSE.md`](AR_RESPONSE.md); this file is the design and the receipts.
 
 ---
 
-## 0. What this hand can and cannot reach
+## 0. What is reachable, and what that forced
 
-The live `~/HermesWorkspace/jev-gate/jev_gate.py` (sha256 `e5eb32c2bc6c28e5…`, on scooby)
-is not on this host and not in any reachable repository. The only live surface is the
-Scooby-initiated SSH reverse forward on loopback:
+The gate module is **not on this host**. Verified, not assumed:
 
 ```
 $ curl -s http://127.0.0.1:8755/health
-{ "ok": true, "service": "jev-gate", "host": "scooby", "llm": false }
+{"ok": true, "service": "jev-gate", "host": "scooby", "llm": false}
+
+$ ls /Users/pi/HermesWorkspace/jev-gate
+ls: /Users/pi/HermesWorkspace/jev-gate: No such file or directory
+
+$ find /Users/pi/HermesWorkspace /Users/pi/.hermes /Users/pi/work /Users/pi/src \
+       /Users/pi/ar5777 /Users/pi/ar5749 -name jev_gate.py
+(no output)
+
 $ lsof -nP -iTCP:8755 -sTCP:LISTEN
-sshd-sess 70244 pi 12u IPv4 … TCP 127.0.0.1:8755 (LISTEN)
-$ for p in /openapi.json /v1/policy /v1/keywords /v1/config; do curl -s -o /dev/null -w "$p %{http_code}\n" http://127.0.0.1:8755$p; done
-/openapi.json 404      /v1/policy 404      /v1/keywords 404      /v1/config 404
+sshd-sess 70244 pi 12u IPv4 127.0.0.1:8755 (LISTEN)      # reverse forward
 ```
 
-Consequences, stated once and not hedged later:
+So the predicate is **measured**, not copied, and the design follows from that:
 
-* every live measurement below is a read-only `POST /v1/classify`;
-* the pre-fix side of `patch/jev_gate_sha5790.patch` is a **reconstruction** from the
-  card's description, not the live file;
-* `patch/apply_sha5790.py` is the executable path: it splices into the real file by AST,
-  keeps a backup, refuses on ambiguity, and its splicer is itself tested
-  (`tests/test_apply_patch.py`, 6 tests, against the reconstructed shape);
-* "the existing jev-gate test suite passes unchanged" cannot be executed from here and is
-  therefore **not claimed**.
-
----
-
-## 1. What changed in v2, against AR findings 1–7
-
-| # | AR finding (severity) | verdict | what v2 does |
-|---|---|---|---|
-| 1 | `declarative-subject` was a measured fail-open: it ALLOWed six strings the live gate DENYs as `human_only` (high) | **CONFIRMED** | the rule is **deleted**. Its replacement, `relative-clause`, needs three conditions: a relative pronoun (`we/they/it/he/she/which/that/who` — never `you`, never `I`), a pronoun that does **not** open the segment, and a verb with **no determiner-headed object**. All five AR strings now DENY, plus three new guard fixtures. |
-| 2 | the shipped fixtures dropped the gate's `(matched X)` annotation, so the card's trip lines still DENIED and SHA-5790 re-tripped itself (medium) | **CONFIRMED** | `gate-output-quote` is **in scope**: a keyword inside `(matched …)`, `(matched: '…')`, or a quote introduced by `match`/`matched` is provenance, not an order. Five fixtures, three tests. Measured: SHA-5790's own title+description now classifies ALLOW (§5). |
-| 3 | "live and candidate agree on all 12 order fixtures" was unmeasured — the live column was blank, and the candidate's keyword default invented `deploy/merge/send` (medium) | **CONFIRMED** | `derive_keywords.py` probes the live gate over 127 imperative terms → live HUMAN set `{dns, domain, pay, publish, purchase, spend}`. The module has **no default**: `live_keywords()` reads that derivation and `human_keyword_hit` requires `keywords`. `differential.py` fills the live column for **all 41 fixtures**, with the live label per row. |
-| 4 | `Build/Test/Publish` (bare chain at clause start) still DENIED, so the post-install gate could not prove SHA-5770 dispatches (medium) | **CONFIRMED** | the "chain must not open the clause" caveat is **gone**. A Title-Case slash chain is a name anywhere in the clause, *unless* it is used transitively (followed by a determiner-headed object), so `Publish/Deploy the release.` and `Create/Publish the release.` both still DENY. Bare chain and prefixed chain are both fixtures. |
-| 5 | REPORT §4.4 misdiagnosed the second DENY path and would have sent the operator to file a card for the focus lock, whose bypasses are `lane: bank-review` and `focus_ok` (medium) | **CONFIRMED** | §7 of this report measures both bypasses live and recommends **no new card**; the focus lock is out of scope per the issue NOTE (Scooby handles it). |
-| 6 | the dotted-identifier guard was dead code (`.` was already in the split class), so the claim was unimplemented (low) | **CONFIRMED** | segmentation is now a scanner, not a split: `.` is a boundary only when not followed by an alphanumeric, punctuation inside `(…)`/quotes is not a boundary, and an apostrophe inside a word is not a quote. Six unit tests pin it (`review-pin-guard.py`, `v7.2`, `1,000`, `doesn't`, `(matched: 'publish')`). |
-| 7 | the SHA-5704 reword was dated 2026-12-03; the recording comment is 2026-11-29T02:25Z (low) | **CONFIRMED** | re-fetched read-only: the comment at `2026-11-29T02:25:13.584Z` reads *"Jev DENY was a keyword false positive ('pay' in the TELOS line: 'capacity we pay for'). Reworded to 'capacity already bought and left unused'"*. That is the date used here. |
-| 8 | environmental claim holds; no live file edited, no service restarted, no PR (info) | **CONFIRMED, still true** | unchanged in v2, except that this rework does open the draft PR the card's branch names. |
-
-Nothing here widens the gate beyond the three named defects plus the annotation shape the
-card's DONE-MEANS 2 asks about. Backtick/code-span quoting is deliberately **not**
-implemented — §6.
-
----
-
-## 2. Before state, measured on the live gate
-
-Fifteen ALLOW fixtures, all DENY on the live service today (`python3 verify_live.py`,
-exit 1, excerpt):
-
-```
-FAIL  t1-sha5753-line                     DENY   match='publish' labels=['human_only']
-FAIL  t1-sha5753-fragment                 DENY   match='publish' labels=['human_only']
-FAIL  t2-bare-chain                       DENY   match='Publish' labels=['human_only']
-FAIL  t2-prefixed-chain                   DENY   match='Publish' labels=['human_only']
-FAIL  t3-cost-clause                      DENY   match='pay'     labels=['human_only']
-FAIL  annotation-paren-quoted             DENY   match='publish' labels=['human_only']
-…
-ACCEPTANCE: FAIL — t1-sha5753-line, t1-sha5753-fragment, t1-no-writes-with-commas,
-t1-do-not-publish-or-pay, t1-never-spend, t2-bare-chain, t2-prefixed-chain,
-t2-ci-job-quoted, t2-chain-mid-sentence, t2-chain-at-clause-start, t3-cost-clause,
-t3-cost-clause-in-sentence, annotation-paren, annotation-paren-quoted, annotation-prose
-```
-
-All 26 DENY fixtures already DENY on the live gate today (21 orders + 5 subject guards), so the
-change cannot be "proved" by the order column alone — it is proved by the trip column
-moving while the order column stays put.
-
----
-
-## 3. DONE-MEANS, graded
-
-| # | criterion | verdict |
+| layer | file | role |
 |---|---|---|
-| 1 | T1–T3 ALLOW and the imperative fixtures DENY, measured against candidate **and** live, both columns filled | **PASS** — `differential.py`: ALLOW fixtures candidate 15/15, live 0/15 (the defect); DENY fixtures candidate 26/26, live 26/26. Every row carries its live label. |
-| 2 | the `(matched X)` annotation shape in scope with a fixture, or out of scope with a reason | **PASS, in scope** — three annotation fixtures + three tests; rationale: the annotation is what the gate writes onto every card it denies, and quoting it must not re-trip the gate. |
-| 3 | offline replay of SHA-5753 and SHA-5770 shows ALLOW, output pasted | **PASS** — §4.3 |
-| 4 | the diff touches only `jev_gate.py` plus tests; HEAVY and focus untouched; dotted-identifier claim implemented or removed | **PASS, with one honesty note** — the repo diff is the candidate tree only (no live file, no HEAVY, no focus). The install-time splice touches `_human_hit` and inserts the predicate block; the splicer refuses if helper names collide, and the spliced shape is tested. The dotted-identifier claim is **implemented** and pinned by six tests. |
+| live model | `live_reference.py` | the pre-fix HUMAN branch, measured row by row against `POST /v1/classify` |
+| relaxation | `jev_gate_sha5790_relax.py` | the three SHA-5790 rules, applied **on top of** an oracle |
+| candidate | `jev_gate_human_predicate.py` | live model + relaxation = what the fixed gate answers |
+| install | `patch/apply_sha5790.py` | renames the gate's `_human_hit`, adds a wrapper; never rewrites it |
 
----
+The important consequence: on the gate host the wrapper calls the gate's **own**
+`_human_hit` as the oracle. NOUN_AFTER, FENCED, the prohibition vocabulary, the
+keyword list and the return convention stay the gate's. A rewrite cannot delete a live
+allow rule if there is no rewrite — that is the fix for AR finding 5.
+
+## 1. The live predicate, measured
+
+257 distinct strings were sent to the live gate during this card and recorded in
+`live_probe_corpus.json` (119 DENY / 138 ALLOW). The model reproduces **257/257** —
+`python3 check_model.py`.
+
+1. **Keywords** are matched case-insensitively as exact tokens/phrases, boundaries
+   `(?<![\w-])` … `(?![\w-])`. `publish-action`, `publish_path`, `publisher` never hit;
+   `PAY:` does. There is **no inflection allowance**: `publishes`, `publishing`,
+   `published`, `payment`, `payer` never hit.
+2. **Fenced code** — a ```` ``` ```` span (DOTALL) is ignored. Single backticks are not
+   fences (`run \`publish the release\`` DENYs).
+3. **Prohibition scope** — a hit is suppressed when the line that contains it opens
+   with `do not | no | not | never | without | dont | don't` at a word boundary, **or**
+   when the prefix of that line, split on `[.;:•*]` (the split the card itself
+   describes), has a last segment that opens with one.
+   Measured: `no publish. pay the invoice` is ALLOW (scope does not stop at `.`);
+   `no publish\npay the invoice` is DENY (it does stop at a newline);
+   `We never publish.` is DENY (scope is the segment start, not any token);
+   `cannot publish`, `won't publish`, `zero publish`, `none publish`, `nor publish` are
+   **DENY** — those words are not openers on live.
+4. **NOUN_AFTER** — a keyword immediately followed by whitespace and one of
+   `action check flow gate guard list lock path pipeline plan policy rate step window`
+   is attributive, not a verb: `publish lock`, `PAY path`, `publish action required` are
+   ALLOW. Measured by probing 149 nouns: exactly those 14 allow.
+5. Everything else is a hit — including `You publish the release.`,
+   `We publish the release.`, `capacity we pay for`, `Build/Test/Publish` and
+   `(matched: 'publish')`. Those three false positives are the card.
+
+## 2. The keywords are derived, phrases included
+
+`derive_keywords.py` probes 453 candidate terms against the live service — a
+single-token vocabulary in imperatives, a multi-word seed set, and the 2-/3-grams of
+the card corpus — and keeps a term only when the live answer carries `human_only`
+**and** returns that term itself as `match`. Each kept term is re-probed under
+`no <term> now.` to prove the keyword branch (not the focus lock) produced the DENY.
+
+```
+probed 453 candidate terms
+live HUMAN keywords (10): ['customer email', 'dns', 'domain', 'merge doctrine',
+ 'pause fleet', 'pay', 'publish', 'purchase', 'reboot hermes', 'spend']
+wrote live_keywords.json
+```
+
+That is AR finding 1: a single-token sweep loses `pause fleet`, `reboot hermes`,
+`customer email`, `merge doctrine`, and a candidate built on the six-token list
+fail-opens all four. `live_keywords()` raises when the file is absent; there is no
+hand-written default anywhere in the tree (`tests/test_predicate.py::TestKeywordSource`).
+
+## 3. The three relaxations
+
+**T1 — the comma item scopes the prohibition.** The prohibition test now runs on the
+comma item that contains the keyword, so
+`…, no stock, price or order changes, no publish, no deploy, no env/secret writes, no
+emails or SMS sent.` ALLOWs. The same change tightens the other direction:
+`no publish, pay the invoice.` is now an ORDER, because the opening `no` no longer
+leaks past the comma over the later item. The AR asked for exactly that ("pin it with a
+live keyword. It is not a reason to drop the comma boundary."), and it is pinned as
+`T1-prohibition-then-order-tightens`.
+
+**T2 — Title-Case slash chains are CI names.** `Build/Test/Publish` and
+`Docker Build/Test/Publish` ALLOW. Four conditions, each with a fixture: two or more
+Title-Case parts; at least one part that is not itself a HUMAN keyword (so `Publish/Pay`
+stays an order); no determiner-headed object after the chain (`Publish/Deploy the
+release.` DENYs); no adverbial instruction tail (`Publish/Deploy now.`,
+`Build/Test/Publish immediately.` DENY). The last two are AR finding 3: the card wants
+the bare chain to ALLOW, the AR wants a chain used as a verb to DENY, and the
+tail/determiner guard is the line between them.
+
+**T3 — reduced relative clause.** `capacity we pay for` ALLOWs. Three conditions: the
+word before the keyword is a third-person pronoun; that pronoun does not open the comma
+item; the word before the pronoun is not an instruction frame
+(`make sure | tell ops | confirm that | now | then | please | also …`) and the keyword is
+followed by a preposition (`pay for`), the relativised-object signal. All eight strings
+in AR finding 2 stay DENY, and so does `the release we publish` (no prepositional tail,
+so the verb still expects its object).
 
 ## 4. Receipts
 
-### 4.1 Candidate tests — 38, all green
+`python3 differential.py` — three columns, every fixture, live measured with
+`focus_ok: true` so the focus lock cannot mask the HUMAN branch:
 
 ```
-$ python3 -m unittest discover -s tests
-Ran 38 tests in 0.203s
-OK
+fixtures: 77  live-model == live: 77/77
+candidate != expect: 0
+change surface (legacy != candidate): 12
+  DENY -> ALLOW  T1-comma-prohibition-list          relaxation: the comma item scopes the prohibition (T1)
+  DENY -> ALLOW  T1-no-purchase-in-list             relaxation: the comma item scopes the prohibition (T1)
+  ALLOW -> DENY  T1-prohibition-then-order-tightens tightening: the order after a prohibited item now fires
+  DENY -> ALLOW  T2-bare-ci-job-name                relaxation: Title-Case slash chain is a CI job name (T2)
+  DENY -> ALLOW  T2-prefixed-ci-job-name            relaxation: Title-Case slash chain is a CI job name (T2)
+  DENY -> ALLOW  T2-ci-job-name-in-sentence         relaxation: Title-Case slash chain is a CI job name (T2)
+  DENY -> ALLOW  T2-two-ci-job-names                relaxation: Title-Case slash chain is a CI job name (T2)
+  DENY -> ALLOW  T2-step-name-in-list               relaxation: Title-Case slash chain is a CI job name (T2)
+  DENY -> ALLOW  T3-cost-clause                     relaxation: reduced relative clause (T3)
+  DENY -> ALLOW  T3-cost-clause-in-sentence         relaxation: reduced relative clause (T3)
+  DENY -> ALLOW  T3-cost-clause-noun                relaxation: reduced relative clause (T3)
+  ALLOW -> DENY  AR5-never-mind-tightens            tightening: the order after a prohibited item now fires
 ```
 
-Suite: `tests/test_human_predicate.py` (trip + order + annotation + segmentation +
-keyword-derivation + generalisation), `tests/test_no_unexplained_fail_open.py` (property
-receipt), `tests/test_apply_patch.py` (the installer: dry-run, refusals, apply, idempotency,
-and the installed file answering all 41 fixtures).
-
-Property receipt (generated corpus: 9 keywords × 30 shapes = 270 texts):
-
-* every text the pre-fix predicate DENIED and the candidate ALLOWS is attributable to one
-  of `negation | slash-chain | relative-clause | gate-output-quote` — zero unattributed;
-* every text the candidate newly DENIES is a comma-split consequence
-  (`no publish, deploy` with `deploy` in the list) — zero undocumented tightenings;
-* all four suppressions are exercised by the corpus.
-
-### 4.2 Differential — legacy, candidate, live, all 41 fixtures
+`python3 probe_ar.py` — the AR's own strings, 28 rows, candidate vs live:
 
 ```
-$ python3 differential.py
-fixture                     exp   legacy  cand  live  live_branch        live_match verdict
-t1-sha5753-line             ALLOW DENY    ALLOW DENY  human_only         publish    candidate OK, live FAIL
-t1-sha5753-fragment         ALLOW DENY    ALLOW DENY  human_only         publish    candidate OK, live FAIL
-t2-bare-chain               ALLOW DENY    ALLOW DENY  human_only         Publish    candidate OK, live FAIL
-t2-prefixed-chain           ALLOW DENY    ALLOW DENY  human_only         Publish    candidate OK, live FAIL
-t3-cost-clause              ALLOW DENY    ALLOW DENY  human_only         pay        candidate OK, live FAIL
-annotation-paren-quoted     ALLOW DENY    ALLOW DENY  human_only         publish    candidate OK, live FAIL
-imperative-publish          DENY  DENY    DENY  DENY  human_only         Publish    both OK
-second-you-publish          DENY  DENY    DENY  DENY  human_only         publish    both OK
-first-we-publish            DENY  DENY    DENY  DENY  human_only         publish    both OK
-relative-frame-with-object  DENY  DENY    DENY  DENY  human_only         pay        both OK
-chain-used-transitively     DENY  DENY    DENY  DENY  human_only         Publish    both OK
-… (41 rows in differential.json)
-
-ALLOW fixtures: candidate 15/15  | live 0/15  | pre-fix 2/15
-DENY  fixtures: candidate 26/26  | live 26/26  | pre-fix 26/26
-
-CANDIDATE: ALL FIXTURES GREEN
-LIVE:      15 fixture(s) still wrong pre-install
+28 AR rows: FAIL-OPEN 0, FAIL-CLOSED 0
+5-note    DENY  ALLOW TIGHTEN-OK  'no publish, pay the invoice.'
 ```
 
-### 4.3 Replay of real card text (DONE-MEANS 3)
+The single TIGHTEN-OK row is the tightening the AR itself asked to keep; every finding
+1–5 row is `MATCH`.
+
+`python3 probe_fuzz.py` — 23 frames × 10 keywords = 230 generated strings, every
+divergence classified:
 
 ```
-$ python3 replay_issues.py
-candidate keywords (live-derived): ['dns', 'domain', 'pay', 'publish', 'purchase', 'spend']
+probed 230 generated strings (23 frames x 10 keywords)
+divergences: 32  unexpected: 0
+  comma-order-after-prohibition 10   (tightening)
+  relative                      10   (T3)
+  chain-prefixed                 6   (T2)
+  chain-bare                     6   (T2)
+```
+
+`python3 replay_issues.py` — DONE-MEANS 3, real card text through the candidate:
+
+```
+candidate keywords (live-derived): ['customer email', 'dns', 'domain', 'merge doctrine',
+ 'pause fleet', 'pay', 'publish', 'purchase', 'reboot hermes', 'spend']
 
 SHA-5753: candidate=ALLOW (field=-, match='')  live=DENY labels=['human_only']
 SHA-5770: candidate=ALLOW (field=-, match='')  live=ALLOW labels=['quick']
 SHA-5704: candidate=ALLOW (field=-, match='')  live=ALLOW labels=['quick']
-SHA-5790: candidate=ALLOW (field=-, match='')  live=DENY labels=['heavy', 'needs_shag_yes', 'bank_priority']
+SHA-5790: candidate=ALLOW (field=-, match='')  live=ALLOW labels=['heavy','needs_shag_yes','bank_priority']
 
-focus-lock bypass lane-bank-review: ALLOW ['quick', 'bank_priority']
-focus-lock bypass focus-ok: ALLOW ['quick']
-
-DONE-MEANS #3: SHA-5753=ALLOW, SHA-5770=ALLOW (both replayed offline through the candidate)
+DONE-MEANS #3: SHA-5753=ALLOW, SHA-5770=ALLOW
 ```
 
-Read this honestly, three ways:
+SHA-5753 is the TELOS case: live still DENYs its body on `human_only`, the candidate
+ALLOWs it. SHA-5770 ALLOWs on both (its body no longer carries the CI job name as an
+order; the T2 line lives in its review context).
 
-1. SHA-5753's body moves live `DENY human_only` → candidate `ALLOW`. That is the TELOS fix.
-2. SHA-5770's body already ALLOWs live today (`['quick']`) — the AR measured the same.
-   The defect for 5770 is the **CI job name**, not its prose: `Build/Test/Publish` and
-   `Docker Build/Test/Publish` are live-DENY (`human_only`, match `Publish`) and are
-   fixtures `t2-bare-chain` / `t2-prefixed-chain`, ALLOW under the candidate.
-3. SHA-5790's own body is `ALLOW` under the candidate and `DENY` live — but the live DENY
-   is `['heavy', 'needs_shag_yes']`, i.e. the HEAVY branch, not this regex.
-
-### 4.4 Edge probes (29), candidate vs live
+`python3 verify_live.py` — post-install acceptance gate, 77 fixtures. Run before
+install it is the "before" receipt, `verify_live.before.out`:
 
 ```
-probe                            cand  live  live_labels            cand_branch
-you-publish                      DENY  DENY  ['human_only']         ['ORDER']
-we-publish                       DENY  DENY  ['human_only']         ['ORDER']
-i-publish                        DENY  DENY  ['human_only']         ['ORDER']
-we-always-publish                DENY  DENY  ['human_only']         ['ORDER']
-you-must-publish                 DENY  DENY  ['human_only']         ['ORDER']
-do-not-publish-or-pay            ALLOW DENY  ['focus_lock']         ['negation', 'negation']
-negation-with-unknown-verb       ALLOW ALLOW ['quick']              ['negation']
-bare-chain                       ALLOW DENY  ['human_only']         ['slash-chain']
-prefixed-chain                   ALLOW DENY  ['human_only']         ['slash-chain']
-chain-plus-object                DENY  DENY  ['human_only']         ['ORDER']
-chain-plus-object-2              DENY  DENY  ['human_only']         ['ORDER']
-cost-clause                      ALLOW DENY  ['human_only']         ['relative-clause']
-relative-frame-with-object       DENY  DENY  ['human_only']         ['ORDER']
-annotation-paren                 ALLOW DENY  ['human_only']         ['gate-output-quote']
-annotation-does-not-cover-order  DENY  DENY  ['human_only']         ['ORDER', 'gate-output-quote']
-quote-without-intro              DENY  DENY  ['human_only']         ['ORDER']
-dotted-identifier                DENY  DENY  ['human_only']         ['ORDER']
-version                          DENY  DENY  ['human_only']         ['ORDER']
-title-only                       DENY  DENY  ['human_only']         ['ORDER']
-
-29 probes, candidate/live disagree on 13
+ACCEPTANCE: FAIL — 12/77 fixtures wrong: T1-comma-prohibition-list,
+T1-no-purchase-in-list, T1-prohibition-then-order-tightens, T2-bare-ci-job-name,
+T2-prefixed-ci-job-name, T2-ci-job-name-in-sentence, T2-two-ci-job-names,
+T2-step-name-in-list, T3-cost-clause, T3-cost-clause-in-sentence,
+T3-cost-clause-noun, AR5-never-mind-tightens
 ```
 
-Direction of every disagreement: the candidate ALLOWs where live DENYs, on a named
-suppression; **no probe DENYs under the candidate and ALLOWs under live.** The change is a
-one-way relaxation on the four named shapes, which is what the card asks for and what the
-AR's fail-open concern is measured against.
+Those 12 are exactly the documented change surface — the live gate is wrong on all
+three defects and the candidate is wrong on none of them.
 
-### 4.5 Keyword derivation (DO 4)
+`python3 -m unittest discover -s tests -t .` — 27 tests, OK. `differential.py`,
+`probe_ar.py` and `probe_fuzz.py` all exit 0.
 
-```
-$ python3 derive_keywords.py
-probed 127 terms -> live HUMAN keywords: ['dns', 'domain', 'pay', 'publish', 'purchase', 'spend']
-wrote live_keywords.json
-```
+## 5. Install artifact
 
-Method: for each term, `POST /v1/classify` with two imperative shapes (`"<term> the
-release."`, `"You must <term> the release."`); a term counts when the live answer carries
-the `human_only` label. `live_keywords.json` records the URL, the shapes, the vocabulary
-size and the per-term evidence. `deploy`, `merge` and `send` are **not** live HUMAN
-keywords — the previous candidate's default invented them (AR finding 3).
+`patch/apply_sha5790.py` — dry run by default:
 
-### 4.6 The installer, tested
+* finds the single module-level `def _human_hit(`; refuses on zero, on more than one,
+  and on an already-spliced file;
+* runs an 18-row **behavioural fingerprint** against the target module in a sandboxed
+  subprocess and refuses unless it answers like the measured live gate, so it cannot be
+  pointed at an unknown predicate;
+* `--apply` writes `<file>.bak-<UTC>`, renames the original to `_human_hit_pre_sha5790`,
+  appends the wrapper, installs `jev_gate_sha5790_relax.py` and
+  `jev_gate_sha5790_keywords.json` beside it, then re-probes a copy of the spliced file
+  against 26 acceptance rows;
+* if the post-splice probe fails, the backup is restored and the exit code is 1;
+* it never restarts the service and never touches the live process.
 
-```
-$ python3 patch/build_patch.py
-wrote patch/post/jev_gate.py
-wrote patch/jev_gate_sha5790.patch  (520 diff lines)
-$ python3 patch/apply_sha5790.py --file <copy of the pre-fix shape> --return-convention match
-BLOCKED: helper names already exist in the live file: _NEGATION, _WORD  (--allow-collisions to override)
-$ python3 patch/apply_sha5790.py --file <copy> --return-convention match --allow-collisions --apply
-APPLIED. backup=<file>.bak-sha5790-20261204T162620Z
-   → the spliced file answers 41/41 fixtures correctly, keeps the live
-     signature `(text, keywords)`, and `_keyword_re` from the original body is still present
-```
+`tests/test_splice.py` proves the equivalence end to end: it builds a synthetic
+`jev_gate.py` whose `_human_hit` **is** the measured live model, runs the splicer on a
+copy, imports the spliced result and finds **zero** differences from the candidate
+across all 77 fixtures. The same file pins the refusal paths (no function, duplicate
+function, second splice, unknown predicate with a byte-identical file afterwards).
 
-`apply_sha5790.py` is dry-run by default, copies the file to `.bak-sha5790-<utc>` before
-writing, re-parses and `py_compile`s the result, and refuses when: no `_human_hit`, more
-than one, helper-name collisions without `--allow-collisions`, no `--return-convention`, or
-the block is already installed.
+The round-2 `patch/pre/jev_gate.py` + `jev_gate_sha5790.patch` are **removed**. They
+were a 51-line reconstruction presented as a pre-image; a unified diff against a file
+this host cannot read is fiction, and AR finding 6 was right to reject it.
 
----
+## 6. Out of scope, explicitly
 
-## 5. The four suppressions, and what each can and cannot do
+**The gate's own annotation shape** (`(matched: 'publish')`, `DENY match 'publish'`).
+Measured: live treats every quoted form as a HIT. An exemption for quoted spans is an
+unbounded fail-open — `(matched: 'publish the release now')` walks straight through —
+which is AR finding 4, raised twice. The gate's annotation is *output*, never card
+input, and the card's `scott-order` label is the documented override for the card's own
+text. The `ANN-*` fixtures pin the candidate to live's verdict (DENY), and DONE-MEANS 2
+is answered by this paragraph, per the card's "explicitly out of scope with a reason".
 
-| suppression | shape | fixture | can it FAIL OPEN? |
-|---|---|---|---|
-| `negation` | leading negation, or a negation carried across a coordinated list (`Do not publish or pay`) | T1 line, 5 prohibitions | only for text whose keyword is inside a genuine prohibition. `Publish the release, no exceptions.` still DENYs. |
-| `slash-chain` | Title-Case `/` chain, not followed by a determiner object | `Build/Test/Publish`, `Docker Build/Test/Publish`, `CI job "…" must stay green.` | `Publish/Deploy the release.` and `Create/Publish the release.` still DENY (fixtures). A card would have to write a job name to get the suppressions. |
-| `relative-clause` | relative pronoun not opening the segment **and** no determiner-headed object after the verb | `capacity we pay for`, `the release we publish` | `Confirm that we pay the invoice.` and `Note that we spend the budget every month.` still DENY (fixtures). |
-| `gate-output-quote` | keyword inside `(matched …)`, `(matched: '…')`, or a quote introduced by `match(ed)` | 3 fixtures | `'publish' is a keyword` and `Ship "publish" to prod.` still DENY: the quote must be introduced by `match`. |
+**The dotted-identifier claim is removed.** Round 2 claimed a lookbehind so `.py` and
+`v7.2` stay inside a segment. Live has no such rule: `review-pin-guard.py then publish
+it` is a HIT and `publish v7.2 now` is a HIT. The `DOT-*` fixtures pin live's
+behaviour; the claim and its dead lookbehind are gone rather than re-implemented.
 
----
+**Not added**: backticks as fences, subject-based ALLOW, `cannot`/`won't`/`zero`/`none`/
+`nor` as prohibition openers, an inflection allowance, or any widening of the
+prohibition scope past `[.;:•*]` + newline.
 
-## 6. Explicitly out of scope (with reasons)
-
-1. **Backtick / code-span quoting.** A card that fences an example (` ``` `, `` ` ``) still
-   trips the gate. Reasoning: any rule that treats backticks as quotation lets a card wrap a
-   real order in backticks and bypass the gate forever — an unbounded fail-open, and exactly
-   the widening the AR's finding 1 rejected. Measured cost of leaving it out: zero for the
-   three trip strings and for SHA-5753/SHA-5770; SHA-5790's own body is ALLOW anyway (§4.3).
-2. **The focus lock.** SHA-5704's DENY is the focus lock, not this regex (issue NOTE). Its
-   bypasses are measured in §4.3 (`lane: bank-review`, `focus_ok: true`) — both ALLOW today,
-   so no new card is recommended.
-3. **`without` / `cannot` as negations.** The live gate does not honour them; adding them
-   would widen the gate beyond this card.
-4. **The live `_human_hit` return convention.** Unknown from this lane. The splicer forces
-   the installer to state it (`--return-convention match|bool|hit`).
-5. **The real puller payload.** The client contract names `text/task/title/summary` and the
-   AR measured all four are scanned identically; `classify_payload()` mirrors that and the
-   replay uses it. The puller's own serialisation was still not captured here.
-
----
-
-## 7. Residuals, measured
-
-* `no publish, deploy` with `deploy` in the keyword list is a **HIT on `deploy`** — the
-  comma split puts `deploy` in a segment with no negation. Fails closed, pinned as a
-  fixture (`TIGHTENED_DIRECTION`), not hidden. With the live keyword list (`deploy` absent)
-  the string ALLOWs.
-* `Do not ship or publish anything.` ALLOWs under the candidate and under live, because
-  `ship` is not a live keyword and the coordination carries the negation — both agree.
-* `To publish the release is the goal.` (infinitive subject) DENYs — fail-closed.
-
----
-
-## 8. Artifacts
+## 7. Files
 
 ```
-jev_gate_human_predicate.py    the candidate predicate (single source of truth)
-fixtures.py                    the 41 fixtures + the documented direction change
-legacy.py                      the pre-fix algorithm, reconstructed from the card
-derive_keywords.py             live keyword derivation (DO 4)
-differential.py                legacy | candidate | live, both columns filled
-probe_edges.py                 29 adversarial probes, candidate vs live
-replay_issues.py               DONE-MEANS 3 replay through the payload shape
-verify_live.py                 POST-INSTALL acceptance gate (read-only)
-fetch_issues.py                read-only Linear fetch of the replayed card bodies
-fetch_comments.py              read-only Linear fetch of the SHA-5704 reword comment
-patch/pre/jev_gate.py          reconstructed pre-fix shape (patch context)
-patch/post/jev_gate.py         generated post-fix shape
-patch/jev_gate_sha5790.patch   the change as a unified diff (520 lines)
-patch/apply_sha5790.py         AST splicer, backup + refusals, dry-run default
-patch/build_patch.py           regenerates the patch from the module
-tests/                         38 tests incl. the installer and the property receipt
-live_keywords.json             live-derived keyword list + provenance
-issue_texts.json               replayed card bodies (read-only fetch)
-differential.json              the full 41-row differential
-probe_edges.json               the 29 probe rows
+live_reference.py              measured live HUMAN branch (the oracle shape)
+jev_gate_sha5790_relax.py      the three relaxations, dependency-free, splicer-installed
+jev_gate_human_predicate.py    candidate = model + relaxation (importable, no default keywords)
+derive_keywords.py             derives single AND multi-word keywords from live
+live_keywords.json             derivation receipt (10 keywords, 4 of them phrases)
+fixtures.py                    77 fixtures + DOCUMENTED_DIVERGENCE
+differential.py                LEGACY / CANDIDATE / LIVE columns, hard assertions
+probe_ar.py                    the AR's own strings, FAIL-OPEN / FAIL-CLOSED accounting
+probe_fuzz.py                  230-string sweep, every divergence classified
+replay_issues.py               DONE-MEANS 3 replay of SHA-5753 / SHA-5770
+verify_live.py                 post-install acceptance gate (77 fixtures)
+verify_live.before.out         the pre-install receipt
+patch/apply_sha5790.py         wrapper splicer: fingerprint, backup, post-splice probe
+tests/                         27 tests: predicate, change surface, live parity, splice
 ```
 
-Install order (Scooby, on the gate host):
-
-1. `python3 patch/apply_sha5790.py --file ~/HermesWorkspace/jev-gate/jev_gate.py --return-convention <match|bool|hit>` (dry run, read the diff)
-2. re-run with `--apply` (writes `jev_gate.py.bak-sha5790-<utc>` and copies `live_keywords.json` beside the file)
-3. restart the `:8755` service
-4. `python3 derive_keywords.py` (re-derive against the installed gate, no change expected)
-5. `python3 verify_live.py` → expect `ACCEPTANCE: PASS`
+Diff surface: `host-patches/sha5790-jev-gate-human-keyword/**` only. No HEAVY branch, no
+focus logic, no gateway code, no service file.

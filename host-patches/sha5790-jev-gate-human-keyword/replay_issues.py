@@ -62,8 +62,8 @@ def main() -> int:
             continue
         body = classify_payload(payload_for(card), keywords)
         live = ({"decision": "skipped", "labels": []} if args.no_live
-                else classify_live(args.url, (card.get("title") or "") + "\n\n"
-                                  + (card.get("description") or "")))
+                else classify_live((card.get("title") or "") + "\n\n"
+                                   + (card.get("description") or ""), args.url))
         line = (f"{ident}: candidate={body['decision']:<5} "
                 f"(field={body['field'] or '-'}, match={body['match']!r})  "
                 f"live={live.get('decision')} labels={live.get('labels')}")

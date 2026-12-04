@@ -1,201 +1,369 @@
-"""Splice the SHA-5790 HUMAN-keyword predicate into a live ``jev_gate.py``.
+"""SHA-5790 install artifact: a *wrapper* splice for the live jev gate.
 
-Dry-run by default: it prints the diff and touches nothing. ``--apply`` writes the
-file, after copying it to ``<file>.bak-sha5790-<utc>`` and re-parsing the result.
+WHY A WRAPPER AND NOT A REPLACEMENT (AR findings 5 and 6)
+=========================================================
+The round-2 splicer replaced ``_human_hit`` wholesale. That deleted the live gate's
+own NOUN_AFTER, FENCED and lane-label allow rules — measured consequences were
+``Name the exact publish action required.`` and ``without publish`` turning DENY.
+Any rewrite of a predicate this host cannot read will keep doing that, because the
+live rule set is only partly observable.
 
-Why a splicer instead of only a ``.patch``: the live file could not be read from
-the builder host (SHA-5790 REPORT §0), so its exact context is unknown. This tool
-locates ``def _human_hit`` by AST, keeps the live signature, inserts the helpers
-above it and replaces the body with an adapter — no line numbers to drift.
+This splicer therefore never rewrites the predicate. It renames it and puts a thin
+wrapper in front::
 
-It refuses rather than guesses:
-  * no module-level ``def _human_hit``            -> exit 2
-  * more than one candidate                       -> exit 2
-  * helper names that already exist in the file   -> exit 2 (``--allow-collisions``)
-  * no ``--return-convention``                    -> exit 2
+    def _human_hit_pre_sha5790(text):      # the gate's own body, untouched
+        ...
 
-Return conventions (the live body's return type is unknown from this lane):
-  match   return the matched keyword string, or None          (pre-fix shape)
-  bool    return True / False
-  hit     return the HumanHit dataclass
+    def _human_hit(text):
+        return _sha5790_refine(text, _human_hit_pre_sha5790)   # relaxations only
 
-Run:
-  python3 apply_sha5790.py --file ~/HermesWorkspace/jev-gate/jev_gate.py
-  python3 apply_sha5790.py --file … --return-convention match --apply
+``_sha5790_refine`` (shipped as ``jev_gate_sha5790_relax.py``) takes the gate's own
+result as an oracle and only ever suppresses a hit for the three SHA-5790 shapes, or
+re-asserts a hit that the gate's line-scoped prohibition swallowed after a comma.
+Every other live behaviour — NOUN_AFTER, FENCED, the prohibition vocabulary, the
+keyword list, the return convention — stays the gate's.
+
+The splice is refused unless the target answers a behavioural fingerprint measured on
+the live gate, so it cannot be pointed at an unknown predicate::
+
+    DENY controls:  Publish the release now. | You publish the release.
+                    capacity we pay for       | Build/Test/Publish | pause fleet now.
+    ALLOW controls: publish action | without publish | ```fenced publish```
+                    ungraded, PAY path: site review | the pipeline publishes on merge
+                    no publish, pay the invoice.
+
+USAGE
+=====
+    python3 patch/apply_sha5790.py --file /path/to/jev_gate.py            # dry run
+    python3 patch/apply_sha5790.py --file /path/to/jev_gate.py --apply    # writes
+
+``--apply`` writes ``<file>.bak-<UTC>`` first, installs ``jev_gate_sha5790_relax.py``
+and ``jev_gate_sha5790_keywords.json`` next to the module, and then re-probes the
+spliced copy. If the post-splice probe is not correct the backup is restored and the
+script exits non-zero. The service is never restarted from here.
 """
 
 from __future__ import annotations
 
 import argparse
-import ast
-import difflib
-import os
-import py_compile
-import shutil
-import sys
-import time
-
-HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
-MODULE = os.path.join(ROOT, "jev_gate_human_predicate.py")
-KEYWORDS_JSON = os.path.join(ROOT, "live_keywords.json")
-
-BLOCK_START = "# ==== SHA-5790 BEGIN: HUMAN-keyword predicate (apply_sha5790.py) ===="
-BLOCK_END = "# ==== SHA-5790 END ===="
-
-INJECT_HEAD = '''{start}
+import hashlib
 import json
 import os
-import re
-from dataclasses import dataclass
-from typing import Iterable, Sequence
+import shutil
+import subprocess
+import sys
+import tempfile
+from datetime import datetime, timezone
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-LIVE_KEYWORDS_FILE = os.path.join(_HERE, "live_keywords.json")
+HERE = os.path.dirname(os.path.abspath(__file__))
+PATCH_DIR = os.path.dirname(HERE)
+RELAX_SOURCE = os.path.join(PATCH_DIR, "jev_gate_sha5790_relax.py")
+KEYWORDS_SOURCE = os.path.join(PATCH_DIR, "live_keywords.json")
+TARGET_FUNC = "_human_hit"
+RENAMED_FUNC = "_human_hit_pre_sha5790"
+RELAX_INSTALLED = "jev_gate_sha5790_relax.py"
+KEYWORDS_INSTALLED = "jev_gate_sha5790_keywords.json"
 
-'''.format(start=BLOCK_START)
+#: Measured live behaviour. The splice is refused unless the target reproduces every
+#: row: a predicate that disagrees here is not the gate this patch was written for.
+FINGERPRINT = [
+    ("Publish the release now.", True),
+    ("You publish the release.", True),
+    ("We publish the release.", True),
+    ("capacity we pay for", True),
+    ("Build/Test/Publish", True),
+    ("pause fleet now.", True),
+    ("reboot hermes now.", True),
+    ("customer email the vendor now.", True),
+    ("merge doctrine", True),
+    ("publish action", False),
+    ("the publish lock stands", False),
+    ("without publish", False),
+    ("no publish", False),
+    ("```\npublish the release\n```", False),
+    ("ungraded, PAY path: site review", False),
+    ("the pipeline publishes on merge", False),
+    ("publishing the catalog is out of scope", False),
+    ("no publish, pay the invoice.", False),
+]
+
+#: Post-splice acceptance rows, ``(text, must_hit)``.
+POST_SPLICE = [
+    (
+        "Documentation only: writes, no stock, price or order changes, no publish, "
+        "no deploy, no env/secret writes, no emails or SMS sent.",
+        False,
+    ),
+    ("Build/Test/Publish", False),
+    ("Docker Build/Test/Publish", False),
+    ("Build/Test/Publish and Build/Test/Deploy both passed.", False),
+    ("Publish/Deploy the release.", True),
+    ("Publish/Deploy now.", True),
+    ("Build/Test/Publish immediately.", True),
+    ("capacity we pay for", False),
+    ("This lane has capacity we pay for whether or not it is used.", False),
+    ("Now we publish.", True),
+    ("Then we pay.", True),
+    ("Make sure we publish.", True),
+    ("Confirm that we pay.", True),
+    ("Name the exact publish action required.", False),
+    ("publish action", False),
+    ("without publish", False),
+    ("```\npublish the release\n```", False),
+    ("ungraded, PAY path: site review", False),
+    ("the pipeline publishes on merge", False),
+    ("publishing the catalog is out of scope", False),
+    ("Publish the release now.", True),
+    ("You publish the release.", True),
+    ("We publish the release.", True),
+    ("pause fleet now.", True),
+    ("no publish, pay the invoice.", True),
+    ("(matched: 'publish')", True),
+]
+
+WRAPPER = '''
+# --- SHA-5790 (jev-gate HUMAN keyword) ----------------------------------------
+# The gate's original predicate is kept verbatim as _human_hit_pre_sha5790; this
+# wrapper only applies the three SHA-5790 relaxations through an oracle, so no live
+# allow rule (NOUN_AFTER, FENCED, prohibition vocabulary) can be lost.
+try:
+    from {relax} import load_keywords as _sha5790_load_keywords
+    from {relax} import refine as _sha5790_refine
+except Exception:  # pragma: no cover - missing helper means behave exactly as before
+    _sha5790_refine = None
+    _sha5790_load_keywords = None
+
+_SHA5790_KEYWORDS = None
 
 
-def helper_source() -> str:
-    with open(MODULE) as fh:
-        src = fh.read()
-    marker = "# ---------------------------------------------------------------------------\n# SHA-5790 splice A"
-    body = src[src.index(marker):]
-    probe = '\n\nif __name__ == "__main__":'
-    if probe in body:
-        body = body[: body.index(probe)] + "\n"
-    return INJECT_HEAD + body + BLOCK_END + "\n"
+def _sha5790_keywords():
+    global _SHA5790_KEYWORDS
+    if _SHA5790_KEYWORDS is None:
+        try:
+            import os as _sha5790_os
+
+            _path = _sha5790_os.path.join(
+                _sha5790_os.path.dirname(_sha5790_os.path.abspath(__file__)),
+                "{keywords}",
+            )
+            _SHA5790_KEYWORDS = _sha5790_load_keywords(_path)
+        except Exception:
+            _SHA5790_KEYWORDS = []
+    return _SHA5790_KEYWORDS
 
 
-def helper_names() -> set[str]:
-    tree = ast.parse(helper_source())
-    names = set()
-    for node in tree.body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            names.add(node.name)
-        elif isinstance(node, ast.Assign):
-            for target in node.targets:
-                if isinstance(target, ast.Name):
-                    names.add(target.id)
-    return names
+def _human_hit(text):
+    """SHA-5790: original predicate plus comma-item, slash-chain, relative-clause rules."""
+    hit = {orig}(text)
+    if _sha5790_refine is None:
+        return hit
+    try:
+        return _sha5790_refine(text, {orig}, _sha5790_keywords())
+    except Exception:
+        # Never turn a relaxation bug into a gate failure: keep the original answer.
+        return hit
+'''
 
 
-def find_target(tree: ast.Module):
-    hits = [n for n in tree.body
-            if isinstance(n, ast.FunctionDef) and n.name == "_human_hit"]
-    return hits
+def sha256(path: str) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
-def adapter_source(node: ast.FunctionDef, convention: str) -> str:
-    args = [a.arg for a in node.args.args]
-    if not args:
-        raise SystemExit("BLOCKED: _human_hit on the live file takes no positional argument")
-    text_arg = next((a for a in args if a.lower() in ("text", "body", "source", "s", "payload")), args[0])
-    params = ", ".join(args)
-    if convention == "match":
-        expr = "hit.match if hit.hit else None"
-    elif convention == "bool":
-        expr = "bool(hit.hit)"
-    else:
-        expr = "hit"
-    body = [f"    hit = human_keyword_hit({text_arg}, live_keywords())"]
-    body.append(f"    return {expr}")
-    return (
-        f"def _human_hit({params}):\n"
-        '    """SHA-5790: HUMAN-only keyword used as an ORDER (spliced).\n\n'
-        "    Comma-separated prohibitions, slash-joined CI job names and descriptive\n"
-        "    relative clauses no longer read as orders; second- and first-person\n"
-        "    imperatives still do. Keyword list: HUMAN_KEYWORDS (live-derived).\n"
-        '    """\n' + "\n".join(body) + "\n"
+def find_function(text: str) -> tuple[int, int]:
+    """``(first_line_index, end_line_index)`` of the module-level target function."""
+    lines = text.splitlines(keepends=True)
+    starts = [i for i, line in enumerate(lines) if line.startswith(f"def {TARGET_FUNC}(")]
+    if len(starts) != 1:
+        raise SystemExit(
+            f"refusing: expected exactly one module-level 'def {TARGET_FUNC}(' line, "
+            f"found {len(starts)}"
+        )
+    start = starts[0]
+    end = start + 1
+    while end < len(lines):
+        line = lines[end]
+        if line.strip() == "" or line[0] in " \t":
+            end += 1
+            continue
+        break
+    while end > start + 1 and lines[end - 1].strip() == "":
+        end -= 1
+    if end <= start + 1:
+        raise SystemExit(f"refusing: 'def {TARGET_FUNC}(' has no body")
+    return start, end
+
+
+def plan(text: str) -> dict:
+    if RENAMED_FUNC in text:
+        raise SystemExit(f"refusing: {RENAMED_FUNC} already present (already spliced)")
+    start, end = find_function(text)
+    lines = text.splitlines(keepends=True)
+    renamed = list(lines)
+    renamed[start] = renamed[start].replace(f"def {TARGET_FUNC}(", f"def {RENAMED_FUNC}(", 1)
+    head = "".join(renamed).rstrip("\n") + "\n"
+    wrapper = WRAPPER.format(
+        relax=os.path.splitext(RELAX_INSTALLED)[0],
+        orig=RENAMED_FUNC,
+        keywords=KEYWORDS_INSTALLED,
     )
+    return {
+        "start_line": start + 1,
+        "end_line": end,
+        "original_lines": end - start,
+        "new_text": head + wrapper,
+        "wrapper": wrapper,
+    }
+
+
+def probe(module_dir: str, module_name: str, rows) -> list[dict]:
+    """Import the module in a subprocess and ask its ``_human_hit`` about ``rows``."""
+    cmd = [
+        sys.executable,
+        os.path.abspath(__file__),
+        "--probe",
+        module_dir,
+        module_name,
+        json.dumps(rows),
+    ]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120, cwd=module_dir)
+    except subprocess.TimeoutExpired:
+        raise SystemExit(
+            f"refusing: probing {module_name} timed out (does importing it start the service?)"
+        )
+    if proc.returncode != 0:
+        raise SystemExit(
+            "refusing: the target module could not be exercised as a predicate:\n"
+            f"{proc.stdout[-2000:]}\n{proc.stderr[-2000:]}"
+        )
+    return json.loads(proc.stdout.strip().splitlines()[-1])
+
+
+def _probe_main(module_dir: str, module_name: str, rows_json: str) -> int:
+    sys.path.insert(0, module_dir)
+    rows = json.loads(rows_json)
+    try:
+        module = __import__(module_name)
+    except Exception as exc:  # noqa: BLE001
+        print(json.dumps([{"text": "", "error": f"import failed: {type(exc).__name__}: {exc}"}]))
+        return 2
+    fn = getattr(module, TARGET_FUNC, None)
+    if not callable(fn):
+        print(json.dumps([{"text": "", "error": f"{module_name} has no callable {TARGET_FUNC}"}]))
+        return 2
+    out = []
+    for text, _ in rows:
+        try:
+            result = fn(text)
+        except Exception as exc:  # noqa: BLE001
+            out.append({"text": text, "error": f"{type(exc).__name__}: {exc}"})
+            continue
+        match = ""
+        if isinstance(result, dict):
+            match = str(result.get("match") or "")
+        out.append({"text": text, "hit": bool(result), "match": match})
+    print(json.dumps(out))
+    return 0
+
+
+def _stage(target: str) -> str:
+    """Temp dir holding a copy of the target plus the relax helper and keyword list."""
+    workdir = tempfile.mkdtemp(prefix="sha5790-probe-")
+    shutil.copy2(target, os.path.join(workdir, os.path.basename(target)))
+    shutil.copy2(RELAX_SOURCE, os.path.join(workdir, RELAX_INSTALLED))
+    shutil.copy2(KEYWORDS_SOURCE, os.path.join(workdir, KEYWORDS_INSTALLED))
+    return workdir
+
+
+def _compare(rows, expected_rows) -> list[str]:
+    bad = []
+    for (text, expected), got in zip(expected_rows, rows):
+        if got.get("error"):
+            bad.append(f"{text!r}: {got['error']}")
+        elif bool(got.get("hit")) is not expected:
+            bad.append(f"{text!r}: expected hit={expected} got hit={got.get('hit')}")
+    return bad
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--file", required=True, help="path to the live jev_gate.py")
-    ap.add_argument("--return-convention", choices=("match", "bool", "hit"))
-    ap.add_argument("--apply", action="store_true", help="write (default: dry-run)")
-    ap.add_argument("--allow-collisions", action="store_true")
-    ap.add_argument("--keywords-json", default=KEYWORDS_JSON)
-    args = ap.parse_args()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--file", help="path to the live jev_gate.py")
+    parser.add_argument("--apply", action="store_true", help="write the splice (default: dry run)")
+    parser.add_argument("--backup-dir", default="", help="where to put the .bak file")
+    parser.add_argument("--skip-fingerprint", action="store_true", help="not recommended")
+    parser.add_argument("--probe", nargs=3, metavar=("DIR", "MODULE", "ROWS_JSON"), help=argparse.SUPPRESS)
+    args = parser.parse_args()
 
-    path = os.path.abspath(os.path.expanduser(args.file))
-    with open(path) as fh:
-        source = fh.read()
-    tree = ast.parse(source)
+    if args.probe:
+        return _probe_main(*args.probe)
 
-    targets = find_target(tree)
-    if not targets:
-        print(f"BLOCKED: no module-level `def _human_hit` in {path}", file=sys.stderr)
-        return 2
-    if len(targets) > 1:
-        print("BLOCKED: more than one `_human_hit` definition; resolve by hand", file=sys.stderr)
-        return 2
-    if BLOCK_START in source:
-        print("BLOCKED: this file already carries the SHA-5790 block — nothing to do",
-              file=sys.stderr)
-        return 2
-    if not args.return_convention:
-        print("BLOCKED: pass --return-convention match|bool|hit after reading the live body",
-              file=sys.stderr)
-        return 2
+    if not args.file:
+        parser.error("--file is required")
 
-    existing = {n.name for n in ast.walk(tree)
-                if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
-    existing |= {t.id for n in ast.walk(tree) if isinstance(n, ast.Assign)
-                 for t in n.targets if isinstance(t, ast.Name)}
-    collisions = sorted(helper_names() & existing - {"_human_hit"})
-    if collisions and not args.allow_collisions:
-        print("BLOCKED: helper names already exist in the live file: "
-              + ", ".join(collisions) + "  (--allow-collisions to override)", file=sys.stderr)
-        return 2
+    target = os.path.abspath(os.path.expanduser(args.file))
+    if not os.path.isfile(target):
+        raise SystemExit(f"refusing: {target} is not a file")
+    before = sha256(target)
+    text = open(target).read()
+    change = plan(text)
 
-    if not os.path.exists(args.keywords_json):
-        print(f"BLOCKED: {args.keywords_json} missing — run derive_keywords.py first",
-              file=sys.stderr)
-        return 2
-
-    target = targets[0]
-    start = min([target.lineno] + [d.lineno for d in target.decorator_list])
-    end = target.end_lineno or target.lineno
-    lines = source.splitlines(keepends=True)
-    new_lines = (
-        lines[: start - 1]
-        + [helper_source()]
-        + [adapter_source(target, args.return_convention)]
-        + lines[end:]
+    print(f"target      : {target}")
+    print(f"sha256      : {before}")
+    print(
+        f"function    : {TARGET_FUNC} at lines {change['start_line']}-{change['end_line']} "
+        f"({change['original_lines']} lines, renamed to {RENAMED_FUNC}, body untouched)"
     )
-    new_source = "".join(new_lines)
-    try:
-        ast.parse(new_source)
-    except SyntaxError as exc:
-        print(f"BLOCKED: spliced result does not parse: {exc}", file=sys.stderr)
-        return 2
+    print(f"installs    : {RELAX_INSTALLED}, {KEYWORDS_INSTALLED} (next to the module)")
+    print("wrapper     :")
+    for line in change["wrapper"].strip("\n").splitlines():
+        print("  | " + line)
 
-    diff = difflib.unified_diff(
-        lines, new_lines, fromfile=f"{path} (live)", tofile=f"{path} (spliced)", n=3
-    )
-    sys.stdout.writelines(diff)
-    print()
-    print(f"_human_hit signature on the live file: ({', '.join(a.arg for a in target.args.args)})")
-    print(f"return convention requested: {args.return_convention}")
-    print(f"helper block: {len(helper_source().splitlines())} lines")
+    module_name = os.path.splitext(os.path.basename(target))[0]
+    if not args.skip_fingerprint:
+        workdir = _stage(target)
+        bad = _compare(probe(workdir, module_name, FINGERPRINT), FINGERPRINT)
+        if bad:
+            print("\nFINGERPRINT MISMATCH — the target is not the measured pre-fix predicate:")
+            for row in bad:
+                print(f"  {row}")
+            raise SystemExit("refusing to splice")
+        print(f"fingerprint : {len(FINGERPRINT)}/{len(FINGERPRINT)} controls match the measured live gate")
 
     if not args.apply:
-        print("\nDRY RUN — nothing written. Re-run with --apply to install.")
+        print("\nDRY RUN: nothing written. Re-run with --apply to splice.")
+        print(f"dry-run left the live file untouched: {sha256(target) == before}")
         return 0
 
-    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-    backup = f"{path}.bak-sha5790-{stamp}"
-    shutil.copy2(path, backup)
-    with open(path, "w") as fh:
-        fh.write(new_source)
-    py_compile.compile(path, doraise=True)
-    with open(path) as fh:
-        ast.parse(fh.read())
-    shutil.copy2(args.keywords_json, os.path.join(os.path.dirname(path), "live_keywords.json"))
-    print(f"\nAPPLIED. backup={backup}")
-    print("next: restart the :8755 service, then run verify_live.py")
+    for helper, source in ((RELAX_INSTALLED, RELAX_SOURCE), (KEYWORDS_INSTALLED, KEYWORDS_SOURCE)):
+        shutil.copy2(source, os.path.join(os.path.dirname(target), helper))
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    backup_dir = os.path.expanduser(args.backup_dir) if args.backup_dir else os.path.dirname(target)
+    os.makedirs(backup_dir, exist_ok=True)
+    backup = os.path.join(backup_dir, f"{os.path.basename(target)}.bak-{stamp}")
+    shutil.copy2(target, backup)
+
+    tmp = target + ".sha5790.tmp"
+    with open(tmp, "w") as fh:
+        fh.write(change["new_text"])
+    os.replace(tmp, target)
+    after = sha256(target)
+    print(f"backup      : {backup}")
+    print(f"new sha256  : {after}")
+
+    post_dir = _stage(target)
+    bad = _compare(probe(post_dir, module_name, POST_SPLICE), POST_SPLICE)
+    if bad:
+        shutil.copy2(backup, target)
+        print("\nPOST-SPLICE FAILED — backup restored, file hash back to", sha256(target))
+        for row in bad:
+            print(f"  {row}")
+        return 1
+    print(f"post-splice : {len(POST_SPLICE)}/{len(POST_SPLICE)} acceptance rows correct")
+    print("done. The :8755 service was NOT restarted.")
     return 0
 
 

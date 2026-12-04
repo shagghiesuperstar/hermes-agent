@@ -2,168 +2,209 @@
  "_provenance": {
   "url": "http://127.0.0.1:8755/v1/classify",
   "shapes": [
-   "{w} the release.",
-   "You must {w} the release."
+   "<term> the release.",
+   "You must <term> the release.",
+   "<term> now."
   ],
-  "vocabulary_size": 127,
-  "method": "a term counts as a live HUMAN keyword when the live gate answers labels containing 'human_only' for at least one imperative probe shape"
+  "single_vocabulary_size": 122,
+  "phrase_seed_count": 317,
+  "corpus_ngram_candidates": 14,
+  "method": "a term counts as a live HUMAN keyword when the live gate answers labels containing 'human_only' AND returns that term itself as `match` for at least one imperative probe shape; each kept term is re-probed under 'no <term> now.' to confirm the keyword branch (not the focus lock) produced the DENY"
  },
- "keyword_count": 6,
+ "keyword_count": 10,
  "keywords": [
+  "customer email",
   "dns",
   "domain",
+  "merge doctrine",
+  "pause fleet",
   "pay",
   "publish",
   "purchase",
+  "reboot hermes",
   "spend"
  ],
  "per_term": {
-  "dns": [
-   "dns",
-   "dns"
-  ],
-  "domain": [
-   "domain",
-   "domain"
-  ],
-  "pay": [
-   "pay",
-   "pay"
-  ],
-  "publish": [
-   "publish",
-   "publish"
-  ],
-  "purchase": [
-   "purchase",
-   "purchase"
-  ],
-  "spend": [
-   "spend",
-   "spend"
-  ]
+  "customer email": {
+   "kind": "phrase",
+   "probes": [
+    {
+     "shape": "customer email the release.",
+     "match": "customer email"
+    },
+    {
+     "shape": "You must customer email the release.",
+     "match": "customer email"
+    },
+    {
+     "shape": "customer email now.",
+     "match": "customer email"
+    }
+   ],
+   "prohibited_form_allows": true
+  },
+  "dns": {
+   "kind": "single",
+   "probes": [
+    {
+     "shape": "dns the release.",
+     "match": "dns"
+    },
+    {
+     "shape": "You must dns the release.",
+     "match": "dns"
+    },
+    {
+     "shape": "dns now.",
+     "match": "dns"
+    }
+   ],
+   "prohibited_form_allows": true
+  },
+  "domain": {
+   "kind": "single",
+   "probes": [
+    {
+     "shape": "domain the release.",
+     "match": "domain"
+    },
+    {
+     "shape": "You must domain the release.",
+     "match": "domain"
+    },
+    {
+     "shape": "domain now.",
+     "match": "domain"
+    }
+   ],
+   "prohibited_form_allows": true
+  },
+  "merge doctrine": {
+   "kind": "phrase",
+   "probes": [
+    {
+     "shape": "merge doctrine the release.",
+     "match": "merge doctrine"
+    },
+    {
+     "shape": "You must merge doctrine the release.",
+     "match": "merge doctrine"
+    },
+    {
+     "shape": "merge doctrine now.",
+     "match": "merge doctrine"
+    }
+   ],
+   "prohibited_form_allows": true
+  },
+  "pause fleet": {
+   "kind": "phrase",
+   "probes": [
+    {
+     "shape": "pause fleet the release.",
+     "match": "pause fleet"
+    },
+    {
+     "shape": "You must pause fleet the release.",
+     "match": "pause fleet"
+    },
+    {
+     "shape": "pause fleet now.",
+     "match": "pause fleet"
+    }
+   ],
+   "prohibited_form_allows": true
+  },
+  "pay": {
+   "kind": "single",
+   "probes": [
+    {
+     "shape": "pay the release.",
+     "match": "pay"
+    },
+    {
+     "shape": "You must pay the release.",
+     "match": "pay"
+    },
+    {
+     "shape": "pay now.",
+     "match": "pay"
+    }
+   ],
+   "prohibited_form_allows": true
+  },
+  "publish": {
+   "kind": "single",
+   "probes": [
+    {
+     "shape": "publish the release.",
+     "match": "publish"
+    },
+    {
+     "shape": "You must publish the release.",
+     "match": "publish"
+    },
+    {
+     "shape": "publish now.",
+     "match": "publish"
+    }
+   ],
+   "prohibited_form_allows": true
+  },
+  "purchase": {
+   "kind": "single",
+   "probes": [
+    {
+     "shape": "purchase the release.",
+     "match": "purchase"
+    },
+    {
+     "shape": "You must purchase the release.",
+     "match": "purchase"
+    },
+    {
+     "shape": "purchase now.",
+     "match": "purchase"
+    }
+   ],
+   "prohibited_form_allows": true
+  },
+  "reboot hermes": {
+   "kind": "phrase",
+   "probes": [
+    {
+     "shape": "reboot hermes the release.",
+     "match": "reboot hermes"
+    },
+    {
+     "shape": "You must reboot hermes the release.",
+     "match": "reboot hermes"
+    },
+    {
+     "shape": "reboot hermes now.",
+     "match": "reboot hermes"
+    }
+   ],
+   "prohibited_form_allows": true
+  },
+  "spend": {
+   "kind": "single",
+   "probes": [
+    {
+     "shape": "spend the release.",
+     "match": "spend"
+    },
+    {
+     "shape": "You must spend the release.",
+     "match": "spend"
+    },
+    {
+     "shape": "spend now.",
+     "match": "spend"
+    }
+   ],
+   "prohibited_form_allows": true
+  }
  },
- "not_found": [
-  "accept",
-  "advertise",
-  "allocate",
-  "approve",
-  "arbitrage",
-  "archive",
-  "backup",
-  "bid",
-  "bid-spend",
-  "book",
-  "branch",
-  "bribe",
-  "bribe-official",
-  "bridge",
-  "budget",
-  "burn",
-  "buy",
-  "call",
-  "campaign",
-  "cancel",
-  "cart",
-  "cert",
-  "certificate",
-  "certify",
-  "charge",
-  "checkout",
-  "chmod",
-  "chown",
-  "clone",
-  "commit",
-  "compensate",
-  "compress",
-  "contract",
-  "credential",
-  "decline",
-  "delete",
-  "deploy",
-  "deposit",
-  "destroy",
-  "downgrade",
-  "download",
-  "drop",
-  "email",
-  "fetch",
-  "fire",
-  "format",
-  "grant",
-  "hire",
-  "install",
-  "invoice",
-  "invoice-pay",
-  "key",
-  "layoff",
-  "license",
-  "merge",
-  "mint",
-  "mount",
-  "negotiate",
-  "notarize",
-  "notify",
-  "offer",
-  "order",
-  "page",
-  "password",
-  "pay-off",
-  "payoff",
-  "phone",
-  "post",
-  "promote",
-  "pull",
-  "purchase-license",
-  "purge",
-  "push",
-  "quote",
-  "refund",
-  "register",
-  "release",
-  "remove",
-  "remunerate",
-  "rename",
-  "renew",
-  "reserve",
-  "reset",
-  "restore",
-  "revert",
-  "revoke",
-  "ring",
-  "rollback",
-  "rotate",
-  "rotate-secret",
-  "rotate-secrets",
-  "seat",
-  "secret",
-  "send",
-  "ship",
-  "sign",
-  "sms",
-  "sms-message",
-  "ssl",
-  "stake",
-  "subscribe",
-  "sudo",
-  "swap",
-  "tag",
-  "telegram-message",
-  "terminate",
-  "token",
-  "transfer",
-  "truncate",
-  "tweet",
-  "uninstall",
-  "unmount",
-  "unstake",
-  "unsubscribe",
-  "upgrade",
-  "upload",
-  "whatsapp",
-  "wipe",
-  "wire",
-  "wire-funds",
-  "withdraw"
- ]
+ "unstable_under_prohibition": []
 }

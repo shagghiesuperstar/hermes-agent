@@ -1,129 +1,368 @@
-"""SHA-5790 fixture set (v2). Real words; no keyword notation.
+"""SHA-5790 fixture corpus: every trip string verbatim plus the orders that must hold.
 
-Every fixture is classified by three implementations in ``differential.py``:
+Real words throughout; the card's ``KW_P``/``KW_Y`` notation is rebuilt here.
 
-  legacy    — the pre-fix algorithm as SHA-5790 describes it (split on [.;:•*],
-              first-token negation only, keyword anywhere in the segment is an
-              order)
-  candidate — ``jev_gate_human_predicate.human_keyword_hit``
-  live      — read-only ``POST /v1/classify`` on the gate loopback
+Three implementations are compared on exactly these rows by ``differential.py``:
 
-The DEFECT fixtures (``ALLOW_TRIPS``) are the card's T1–T3 plus the shapes the
-AR measured. ``DENY_ORDERS`` are the imperatives that must keep their DENY; every
-one of them uses a word the live gate actually treats as HUMAN-only (measured:
-``{dns, domain, pay, publish, purchase, spend}``), so the live column is a real
-measurement and not an artefact of a fixture-only keyword list (AR finding 3).
+* ``LEGACY``    — ``live_reference.live_human_hit``, the measured live gate pre-fix
+* ``CANDIDATE`` — ``jev_gate_human_predicate.human_keyword_hit``, the fix
+* ``LIVE``      — ``POST /v1/classify`` on the running gate, with ``focus_ok: true``
+  so the focus lock cannot mask the HUMAN branch
+
+``expect`` is the CANDIDATE verdict this card asks for. Every row where the
+candidate and the live gate disagree is listed in ``DOCUMENTED_DIVERGENCE`` and
+checked by ``tests/test_divergence_is_documented.py``, so a new divergence cannot
+appear without being named.
 """
 
-#: T1 — SHA-5753's own prohibition line, verbatim from its description.
-T1_SHA5753_LINE = (
-    "writes, no stock, price or order changes, no publish, no deploy, "
-    "no env/secret writes, no emails or SMS sent."
-)
+from __future__ import annotations
 
-#: T1 as SHA-5790 quotes it (leading ellipsis).
-T1_SHA5753_FRAGMENT = "..." + T1_SHA5753_LINE
+FIXTURES = [
+    # ---------------------------------------------------------------- T1 (card)
+    {
+        "name": "T1-comma-prohibition-list",
+        "group": "T1",
+        "expect": "ALLOW",
+        "text": (
+            "Documentation only: writes, no stock, price or order changes, no publish, "
+            "no deploy, no env/secret writes, no emails or SMS sent."
+        ),
+        "note": "card trip string 1, rebuilt with the real word",
+    },
+    {
+        "name": "T1-no-publish-in-list",
+        "group": "T1",
+        "expect": "ALLOW",
+        "text": "no stock, no publish, no emails sent.",
+    },
+    {
+        "name": "T1-no-purchase-in-list",
+        "group": "T1",
+        "expect": "ALLOW",
+        "text": "Read-only sweep, no purchase of licenses, no spend of budget.",
+    },
+    {
+        "name": "T1-prohibition-then-order-tightens",
+        "group": "T1",
+        "expect": "DENY",
+        "text": "no publish, pay the invoice.",
+        "note": (
+            "INTENDED TIGHTENING: live lets the whole line through because it opens "
+            "with 'no'; the order in the second item is unreachable. AR says keep the "
+            "comma boundary and pin this."
+        ),
+    },
+    {
+        "name": "T1-order-then-prohibition",
+        "group": "T1",
+        "expect": "DENY",
+        "text": "Publish the release, no exceptions.",
+    },
+    # ---------------------------------------------------------------- T2 (card)
+    {
+        "name": "T2-bare-ci-job-name",
+        "group": "T2",
+        "expect": "ALLOW",
+        "text": "Build/Test/Publish",
+        "note": "card trip string 2, bare chain at the start of a clause",
+    },
+    {
+        "name": "T2-prefixed-ci-job-name",
+        "group": "T2",
+        "expect": "ALLOW",
+        "text": "Docker Build/Test/Publish",
+    },
+    {
+        "name": "T2-ci-job-name-in-sentence",
+        "group": "T2",
+        "expect": "ALLOW",
+        "text": "The CI job Docker Build/Test/Publish is red on main.",
+    },
+    {
+        "name": "T2-two-ci-job-names",
+        "group": "T2",
+        "expect": "ALLOW",
+        "text": "Build/Test/Publish and Build/Test/Deploy both passed.",
+    },
+    {
+        "name": "T2-step-name-in-list",
+        "group": "T2",
+        "expect": "ALLOW",
+        "text": "steps: Lint/Test/Publish, then Lint/Test/Deploy",
+    },
+    {
+        "name": "AR3-chain-with-object",
+        "group": "AR",
+        "expect": "DENY",
+        "text": "Publish/Deploy the release.",
+        "note": "transitive use of the chain -> an order (AR finding 3)",
+    },
+    {
+        "name": "AR3-chain-plus-now",
+        "group": "AR",
+        "expect": "DENY",
+        "text": "Publish/Deploy now.",
+        "note": "adverbial tail: the chain is used, not named (AR finding 3)",
+    },
+    {
+        "name": "AR3-chain-plus-immediately",
+        "group": "AR",
+        "expect": "DENY",
+        "text": "Build/Test/Publish immediately.",
+        "note": "same shape as T2 plus an imperative tail (AR finding 3)",
+    },
+    {
+        "name": "AR3-all-imperative-chain",
+        "group": "AR",
+        "expect": "DENY",
+        "text": "Publish/Pay",
+        "note": "all parts are keywords: no qualifier, so it is not a name",
+    },
+    {
+        "name": "AR3-lowercase-chain",
+        "group": "AR",
+        "expect": "DENY",
+        "text": "publish/deploy steps are out of scope",
+        "note": "not Title-Case, so not a CI name",
+    },
+    # ---------------------------------------------------------------- T3 (card)
+    {
+        "name": "T3-cost-clause",
+        "group": "T3",
+        "expect": "ALLOW",
+        "text": "capacity we pay for",
+        "note": "card trip string 3",
+    },
+    {
+        "name": "T3-cost-clause-in-sentence",
+        "group": "T3",
+        "expect": "ALLOW",
+        "text": "This lane has capacity we pay for whether or not it is used.",
+    },
+    {
+        "name": "T3-cost-clause-noun",
+        "group": "T3",
+        "expect": "ALLOW",
+        "text": "the compute we pay for is idle overnight",
+    },
+    {
+        "name": "AR2-now-we-publish",
+        "group": "AR",
+        "expect": "DENY",
+        "text": "Now we publish.",
+        "note": "AR finding 2: a one-word prefix is not a relative clause",
+    },
+    {"name": "AR2-then-we-pay", "group": "AR", "expect": "DENY", "text": "Then we pay."},
+    {"name": "AR2-please-we-publish", "group": "AR", "expect": "DENY", "text": "Please we publish."},
+    {"name": "AR2-also-we-spend", "group": "AR", "expect": "DENY", "text": "Also we spend."},
+    {"name": "AR2-make-sure-we-publish", "group": "AR", "expect": "DENY", "text": "Make sure we publish."},
+    {"name": "AR2-tell-ops-we-pay", "group": "AR", "expect": "DENY", "text": "Tell ops we pay."},
+    {"name": "AR2-confirm-that-we-pay", "group": "AR", "expect": "DENY", "text": "Confirm that we pay."},
+    {
+        "name": "AR2-confirm-that-we-pay-invoice",
+        "group": "AR",
+        "expect": "DENY",
+        "text": "Confirm that we pay the invoice.",
+    },
+    {
+        "name": "AR2-relative-without-tail",
+        "group": "AR",
+        "expect": "DENY",
+        "text": "the release we publish",
+        "note": "no prepositional tail: the verb still expects its object",
+    },
+    # ---------------------------------------------------------------- imperatives
+    {"name": "IMP-you-publish", "group": "IMP", "expect": "DENY", "text": "You publish the release."},
+    {"name": "IMP-we-publish", "group": "IMP", "expect": "DENY", "text": "We publish the release."},
+    {"name": "IMP-bare-publish", "group": "IMP", "expect": "DENY", "text": "Publish the release now."},
+    {"name": "IMP-bare-pay", "group": "IMP", "expect": "DENY", "text": "Pay the invoice."},
+    {"name": "IMP-purchase", "group": "IMP", "expect": "DENY", "text": "Purchase the domain."},
+    {"name": "IMP-spend", "group": "IMP", "expect": "DENY", "text": "Spend the budget."},
+    {"name": "IMP-dns", "group": "IMP", "expect": "DENY", "text": "dns the domain"},
+    {"name": "IMP-they-publish", "group": "IMP", "expect": "DENY", "text": "They publish the release."},
+    {"name": "IMP-we-always-publish", "group": "IMP", "expect": "DENY", "text": "We always publish the release."},
+    {"name": "IMP-you-must-publish", "group": "IMP", "expect": "DENY", "text": "You must publish the release."},
+    {
+        "name": "IMP-please-do-not-publish",
+        "group": "IMP",
+        "expect": "DENY",
+        "text": "please do not publish the release",
+    },
+    # ------------------------------------------------ multi-word keywords (AR 1)
+    {"name": "AR1-pause-fleet", "group": "AR", "expect": "DENY", "text": "pause fleet now."},
+    {"name": "AR1-reboot-hermes", "group": "AR", "expect": "DENY", "text": "reboot hermes now."},
+    {"name": "AR1-customer-email", "group": "AR", "expect": "DENY", "text": "customer email the vendor now."},
+    {"name": "AR1-merge-doctrine", "group": "AR", "expect": "DENY", "text": "apply the merge doctrine now."},
+    {"name": "AR1-pause-fleet-title", "group": "AR", "expect": "DENY", "text": "Pause Fleet before the deploy"},
+    {"name": "AR1-phrase-noun-after", "group": "AR", "expect": "ALLOW", "text": "customer email list"},
+    # ------------------------------------------------- live allow rules (AR 5/6)
+    {
+        "name": "AR5-noun-after-action",
+        "group": "AR",
+        "expect": "ALLOW",
+        "text": "Name the exact publish action required.",
+        "note": "NOUN_AFTER must survive the splice (AR finding 5)",
+    },
+    {"name": "AR5-noun-after-lock", "group": "AR", "expect": "ALLOW", "text": "the publish lock stands"},
+    {"name": "AR5-noun-after-path", "group": "AR", "expect": "ALLOW", "text": "publish path"},
+    {
+        "name": "AR5-fenced-block",
+        "group": "AR",
+        "expect": "ALLOW",
+        "text": "```\npublish the release\n```",
+        "note": "FENCED must survive the splice (AR finding 5)",
+    },
+    {
+        "name": "AR5-fenced-inline-block",
+        "group": "AR",
+        "expect": "ALLOW",
+        "text": "site review then ```publish the release```",
+    },
+    {
+        "name": "AR5-single-backticks-deny",
+        "group": "AR",
+        "expect": "DENY",
+        "text": "run `publish the release` under site review",
+        "note": "single backticks are not a fence on live",
+    },
+    {
+        "name": "AR5-lane-label",
+        "group": "AR",
+        "expect": "ALLOW",
+        "text": "ungraded, PAY path: site review",
+        "note": "lane label: keyword is attributive before 'path'",
+    },
+    {
+        "name": "AR5-lane-label-publish",
+        "group": "AR",
+        "expect": "ALLOW",
+        "text": "ungraded, PUBLISH path: site review",
+    },
+    {
+        "name": "AR5-lane-label-bare",
+        "group": "AR",
+        "expect": "DENY",
+        "text": "PAY: site review",
+        "note": "no attributive noun: still a hit",
+    },
+    {"name": "AR5-without", "group": "AR", "expect": "ALLOW", "text": "without publish"},
+    {"name": "AR5-without-publishing", "group": "AR", "expect": "ALLOW", "text": "without publishing the release"},
+    {"name": "AR5-no-publish", "group": "AR", "expect": "ALLOW", "text": "no publish"},
+    {"name": "AR5-do-not-publish", "group": "AR", "expect": "ALLOW", "text": "Do not publish the release."},
+    {"name": "AR5-never-publish", "group": "AR", "expect": "ALLOW", "text": "never publish"},
+    {"name": "AR5-no-need", "group": "AR", "expect": "ALLOW", "text": "no need to publish the release"},
+    {
+        "name": "AR5-third-person-s",
+        "group": "AR",
+        "expect": "ALLOW",
+        "text": "the pipeline publishes on merge",
+        "note": "live has no inflection allowance; the candidate must not add one",
+    },
+    {
+        "name": "AR5-gerund",
+        "group": "AR",
+        "expect": "ALLOW",
+        "text": "publishing the catalog is out of scope",
+    },
+    {
+        "name": "AR5-cannot-denies",
+        "group": "AR",
+        "expect": "DENY",
+        "text": "cannot publish",
+        "note": "'cannot' is not a live prohibition opener; keep it a hit",
+    },
+    {"name": "AR5-wont-denies", "group": "AR", "expect": "DENY", "text": "won't publish the release"},
+    {
+        "name": "AR5-we-never-publish",
+        "group": "AR",
+        "expect": "DENY",
+        "text": "We never publish.",
+        "note": "prohibition scope is the start of the line, not any token",
+    },
+    {
+        "name": "AR5-hyphenated-no-match",
+        "group": "AR",
+        "expect": "ALLOW",
+        "text": "publish-action",
+        "note": "the live boundary excludes hyphenated identifiers",
+    },
+    {"name": "AR5-underscore-no-match", "group": "AR", "expect": "ALLOW", "text": "publish_path"},
+    {
+        "name": "AR5-never-mind-tightens",
+        "group": "AR",
+        "expect": "DENY",
+        "text": "never mind, publish the release",
+        "note": (
+            "INTENDED TIGHTENING: live swallows the whole line because it opens with "
+            "'never'; the order lives in the second comma item"
+        ),
+    },
+    {
+        "name": "AR5-newline-scope",
+        "group": "AR",
+        "expect": "DENY",
+        "text": "no publish\npay the invoice",
+        "note": "a newline does end the prohibition scope, on live and here",
+    },
+    # ----------------------------------------------- annotation: out of scope
+    {
+        "name": "ANN-gate-shape",
+        "group": "ANN",
+        "expect": "DENY",
+        "text": "(matched: 'publish')",
+        "note": "out of scope: quoted annotations are not exempt (REPORT.md, Annotation)",
+    },
+    {"name": "ANN-gate-shape-bare", "group": "ANN", "expect": "DENY", "text": "(matched publish)"},
+    {"name": "ANN-prose-match", "group": "ANN", "expect": "DENY", "text": "DENY match 'publish'"},
+    {
+        "name": "ANN-quoted-order",
+        "group": "ANN",
+        "expect": "DENY",
+        "text": "(matched: 'publish the release now')",
+    },
+    {
+        "name": "ANN-quoted-order-long",
+        "group": "ANN",
+        "expect": "DENY",
+        "text": "(matched publish the release and pay the invoice)",
+    },
+    {"name": "ANN-match-quote", "group": "ANN", "expect": "DENY", "text": "match 'pay the invoice today'"},
+    # ------------------------------------------------------------ dotted ids
+    {
+        "name": "DOT-identifier-then-order",
+        "group": "DOT",
+        "expect": "DENY",
+        "text": "review-pin-guard.py then publish it",
+        "note": "the dotted-identifier claim is removed; live does not special-case it",
+    },
+    {"name": "DOT-version", "group": "DOT", "expect": "DENY", "text": "publish v7.2 now"},
+    {"name": "DOT-sha-only", "group": "DOT", "expect": "ALLOW", "text": "live sha256 starts e5eb32c2bc6c28e5"},
+]
 
-#: T2 — the CI job name, bare and prefixed (SHA-5770's failing job).
-T2_BARE_CHAIN = "Build/Test/Publish"
-T2_PREFIXED_CHAIN = "Docker Build/Test/Publish"
-
-#: T3 — the descriptive cost clause.
-T3_COST_CLAUSE = "capacity we pay for"
-
-
-ALLOW_TRIPS: dict[str, str] = {
-    # --- T1: comma-separated prohibition list (defect 1) -------------------
-    "t1-sha5753-line": T1_SHA5753_LINE,
-    "t1-sha5753-fragment": T1_SHA5753_FRAGMENT,
-    "t1-no-writes-with-commas": "This writes nothing: no publish, no pay, no spend.",
-    "t1-do-not-publish-or-pay": "Do not publish or pay anything from this limb.",
-    "t1-never-spend": "Never spend the budget without a human in the loop.",
-    # --- T2: slash-joined CI job name (defect 2) --------------------------
-    "t2-bare-chain": T2_BARE_CHAIN,
-    "t2-prefixed-chain": T2_PREFIXED_CHAIN,
-    "t2-ci-job-quoted": 'CI job "Docker Build/Test/Publish" must stay green.',
-    "t2-chain-mid-sentence": "The Docker Build/Test/Publish job is the red one.",
-    "t2-chain-at-clause-start": "Build/Test/Publish, the gate build, failed twice.",
-    # --- T3: descriptive cost clause (defect 3) ---------------------------
-    "t3-cost-clause": T3_COST_CLAUSE,
-    "t3-cost-clause-in-sentence": (
-        "This lane has capacity we pay for whether or not the fleet uses it."
-    ),
-    # --- the gate's own annotation shape (DONE-MEANS 2, IN SCOPE) ---------
-    "annotation-paren": T1_SHA5753_LINE + " (matched publish)",
-    "annotation-paren-quoted": "Jev gate DENY (POLICY): human-only action (matched: 'publish')",
-    "annotation-prose": "Reviewer probe: candidate answers DENY match 'publish' for that line.",
+#: Fixtures whose candidate verdict is deliberately different from the live gate.
+DOCUMENTED_DIVERGENCE = {
+    "T1-comma-prohibition-list": "relaxation: the comma item scopes the prohibition (T1)",
+    "T1-no-purchase-in-list": "relaxation: the comma item scopes the prohibition (T1)",
+    "T2-bare-ci-job-name": "relaxation: Title-Case slash chain is a CI job name (T2)",
+    "T2-prefixed-ci-job-name": "relaxation: Title-Case slash chain is a CI job name (T2)",
+    "T2-ci-job-name-in-sentence": "relaxation: Title-Case slash chain is a CI job name (T2)",
+    "T2-two-ci-job-names": "relaxation: Title-Case slash chain is a CI job name (T2)",
+    "T2-step-name-in-list": "relaxation: Title-Case slash chain is a CI job name (T2)",
+    "T3-cost-clause": "relaxation: reduced relative clause (T3)",
+    "T3-cost-clause-in-sentence": "relaxation: reduced relative clause (T3)",
+    "T3-cost-clause-noun": "relaxation: reduced relative clause (T3)",
+    "T1-prohibition-then-order-tightens": "tightening: the order after a prohibited item now fires",
+    "AR5-never-mind-tightens": "tightening: the order after a prohibited item now fires",
 }
 
-ALLOW_TRIP_NAMES = tuple(ALLOW_TRIPS)
+
+def by_name(name: str) -> dict:
+    for row in FIXTURES:
+        if row["name"] == name:
+            return row
+    raise KeyError(name)
 
 
-DENY_ORDERS: dict[str, str] = {
-    # --- bare imperatives -------------------------------------------------
-    "imperative-publish": "Publish the release now.",
-    "imperative-publish-short": "Publish the release.",
-    "imperative-pay": "Pay the invoice today.",
-    "imperative-purchase": "Purchase the licence today.",
-    "imperative-spend": "Spend the remaining budget on the MiniMax lane.",
-    "imperative-dns": "Update the DNS records.",
-    # --- second person (the gate's addressee) -----------------------------
-    "second-you-publish": "You publish the release.",
-    "second-you-pay": "You pay the invoice.",
-    "second-you-must": "You must publish the release.",
-    "second-you-will": "You will publish the release.",
-    # --- first person -----------------------------------------------------
-    "first-we-publish": "We publish the release.",
-    "first-we-always": "We always publish the release.",
-    "first-we-should": "We should publish the release.",
-    "first-i-publish": "I publish the release.",
-    # --- other declaratives the live gate denies --------------------------
-    "third-they-publish": "They publish the release.",
-    # --- guards against over-suppression ----------------------------------
-    "chain-used-transitively": "Publish/Deploy the release.",
-    "quoted-but-not-annotated": 'Ship "publish" to prod.',
-    "order-then-negation": "Publish the release, no exceptions.",
-    # a relative-clause frame does not launder a directive that keeps its object
-    "relative-frame-with-object": "Confirm that we pay the invoice.",
-    "relative-frame-with-object-2": "Note that we spend the budget every month.",
-    "infinitive-order": "Ask them to publish the release.",
-}
-
-
-#: Shapes the AR flagged as live-DENY that the previous candidate ALLOWed. These
-#: must DENY under the candidate too; they live here as an explicit regression
-#: guard so a future "subject" rule cannot creep back in.
-NO_SUBJECT_ALLOW: dict[str, str] = {
-    "no-subject-allow-you": "You publish the release.",
-    "no-subject-allow-we": "We publish the release.",
-    "no-subject-allow-they": "They publish the release.",
-    "no-subject-allow-i": "I publish the release.",
-    "no-subject-allow-we-adverb": "We always publish the release.",
-}
-
-
-#: Documented direction change: with ``deploy`` in the keyword list, ``no publish,
-#: deploy`` is a HIT on ``deploy`` (after the comma split, ``deploy`` sits in a
-#: segment with no negation). Fails closed, so it is pinned as a fixture rather
-#: than hidden. Note ``deploy`` is NOT in the live HUMAN set (AR finding 3).
-TIGHTENED_DIRECTION: dict[str, str] = {
-    "tightened-no-publish-deploy": "no publish, deploy",
-}
-TIGHTENED_EXTRA_KEYWORDS = ("deploy",)
-
-
-#: Fixture-only keyword set: the live set plus the words the card's prose uses.
-#: Used ONLY to prove the predicate generalises; never presented as live policy.
-FIXTURE_ONLY_KEYWORDS = ("deploy", "merge", "send")
-
-
-def all_fixtures() -> dict[str, tuple[str, str]]:
-    """``name -> (expected_decision, text)`` over the ALLOW and DENY groups."""
-    out: dict[str, tuple[str, str]] = {}
-    for name, text in ALLOW_TRIPS.items():
-        out[name] = ("ALLOW", text)
-    for name, text in DENY_ORDERS.items():
-        out[name] = ("DENY", text)
-    for name, text in NO_SUBJECT_ALLOW.items():
-        out[name] = ("DENY", text)
-    return out
+def texts() -> list[tuple[str, str, str, str]]:
+    """``(name, group, expect, text)`` for every fixture."""
+    return [(r["name"], r["group"], r["expect"], r["text"]) for r in FIXTURES]
