@@ -170,11 +170,11 @@ The health check is reachable, but for a different reason, and the file is not p
 $ curl -s http://127.0.0.1:8755/health
 {"ok": true, "service": "jev-gate", "host": "scooby", "llm": false}
 
-$ ls /Users/pi/HermesWorkspace/jev-gate
-ls: /Users/pi/HermesWorkspace/jev-gate: No such file or directory
+$ ls <host-home>/HermesWorkspace/jev-gate
+ls: <host-home>/HermesWorkspace/jev-gate: No such file or directory
 
-$ find /Users/pi/HermesWorkspace /Users/pi/.hermes /Users/pi/work /Users/pi/src \
-       /Users/pi/ar5777 /Users/pi/ar5749 -name jev_gate.py
+$ find <host-home>/HermesWorkspace <host-home>/.hermes <host-home>/work <host-home>/src \
+       <host-home>/ar5777 <host-home>/ar5749 -name jev_gate.py
 (no output)
 
 $ lsof -nP -iTCP:8755 -sTCP:LISTEN

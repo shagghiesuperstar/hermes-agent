@@ -118,6 +118,7 @@ POST_SPLICE = [
     ("We publish the release.", True),
     ("pause fleet now.", True),
     ("no publish, pay the invoice.", True),
+    ("no deploy, publish the changelog", False),
     ("(matched: 'publish')", True),
 ]
 
@@ -126,12 +127,11 @@ WRAPPER = '''
 # The gate's original predicate is kept verbatim as _human_hit_pre_sha5790; this
 # wrapper only applies the three SHA-5790 relaxations through an oracle, so no live
 # allow rule (NOUN_AFTER, FENCED, prohibition vocabulary) can be lost.
-try:
-    from {relax} import load_keywords as _sha5790_load_keywords
-    from {relax} import refine as _sha5790_refine
-except Exception:  # pragma: no cover - missing helper means behave exactly as before
-    _sha5790_refine = None
-    _sha5790_load_keywords = None
+# Inserted BEFORE the __main__ block. Appending it after main() means `python
+# jev_gate.py` never defines _human_hit (NameError on the first classify).
+# A missing helper is a failed install, not a silent original-behavior fallback.
+from {relax} import load_keywords as _sha5790_load_keywords
+from {relax} import refine as _sha5790_refine
 
 _SHA5790_KEYWORDS = None
 
@@ -154,14 +154,7 @@ def _sha5790_keywords():
 
 def _human_hit(text):
     """SHA-5790: original predicate plus comma-item, slash-chain, relative-clause rules."""
-    hit = {orig}(text)
-    if _sha5790_refine is None:
-        return hit
-    try:
-        return _sha5790_refine(text, {orig}, _sha5790_keywords())
-    except Exception:
-        # Never turn a relaxation bug into a gate failure: keep the original answer.
-        return hit
+    return _sha5790_refine(text, {orig}, _sha5790_keywords())
 '''
 
 
@@ -204,17 +197,28 @@ def plan(text: str) -> dict:
     lines = text.splitlines(keepends=True)
     renamed = list(lines)
     renamed[start] = renamed[start].replace(f"def {TARGET_FUNC}(", f"def {RENAMED_FUNC}(", 1)
-    head = "".join(renamed).rstrip("\n") + "\n"
     wrapper = WRAPPER.format(
         relax=os.path.splitext(RELAX_INSTALLED)[0],
         orig=RENAMED_FUNC,
         keywords=KEYWORDS_INSTALLED,
     )
+    # Insert BEFORE `if __name__`. Appending after main() means `python
+    # jev_gate.py` calls _human_hit before the wrapper exists (NameError).
+    main_at = next(
+        (i for i, line in enumerate(renamed) if line.startswith('if __name__ == "__main__":')),
+        None,
+    )
+    if main_at is None:
+        raise SystemExit("refusing: no module-level __main__ block to insert before")
+    if main_at < end:
+        raise SystemExit("refusing: __main__ block sits inside the predicate")
+    body = renamed[:main_at] + [wrapper, "\n"] + renamed[main_at:]
     return {
         "start_line": start + 1,
         "end_line": end,
         "original_lines": end - start,
-        "new_text": head + wrapper,
+        "main_line": main_at + 1,
+        "new_text": "".join(body),
         "wrapper": wrapper,
     }
 

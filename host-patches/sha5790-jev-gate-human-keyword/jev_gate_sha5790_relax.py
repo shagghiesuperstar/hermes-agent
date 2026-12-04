@@ -241,12 +241,21 @@ def _in_relative_clause(text: str, start: int, end: int) -> bool:
     return tail.group(0).lower() in RELATIVE_TAILS
 
 
+_NOUN_AFTER = re.compile(
+    r"^\s*(?:action|actions|lock|path|paths|guard|pipeline|flow|window|plan|check|"
+    r"checks|watch|rate|rates|matrix|list|listings?|step|steps|gate|policy)\b",
+    re.I,
+)
+
+
 def _suppressed_at(text: str, pos: int, end: int, keywords: set[str], prohibitive) -> str:
-    """Name the SHA-5790 suppression that covers this occurrence, or ''."""
+    """Name the suppression that covers this occurrence, or ''."""
     item_start, item_end = _item_span(text, pos)
     item = text[item_start:item_end]
     if prohibitive(item.lstrip()):
         return "comma-prohibition"
+    if _NOUN_AFTER.match(text[end:end + 24]):
+        return "noun-after"
     if _looks_like_ci_name(text, pos, end, keywords):
         return "slash-chain"
     if _in_relative_clause(text, pos, end):
@@ -255,7 +264,14 @@ def _suppressed_at(text: str, pos: int, end: int, keywords: set[str], prohibitiv
 
 
 def _match_text(hit) -> str:
-    """Pull the matched term out of whatever shape the oracle returns."""
+    """Pull the matched term out of whatever shape the oracle returns.
+
+    The live gate returns the matched token as a bare string. A dict is the
+    shape the measured model uses. Both must yield the term, or refine()
+    short-circuits and every relaxation is a no-op against the real gate.
+    """
+    if isinstance(hit, str) and hit.strip():
+        return hit.strip()
     if isinstance(hit, dict):
         for key in ("match", "matched", "keyword", "term"):
             value = hit.get(key)
@@ -272,7 +288,11 @@ def _match_text(hit) -> str:
 
 
 def _comma_item_hit(text: str, oracle, keywords: set[str], prohibitive):
-    """Re-assert a hit the oracle's line scope swallowed in a later comma item."""
+    """Re-assert a later comma item only when that item is itself an order.
+
+    An ordinary body after a prohibition (`no deploy, publish the changelog`)
+    is not an order. Returning the first later hit false-DENYs it.
+    """
     offset = 0
     for line in text.split("\n"):
         if prohibitive(line.lstrip()):
@@ -281,8 +301,20 @@ def _comma_item_hit(text: str, oracle, keywords: set[str], prohibitive):
                 if not item.strip():
                     continue
                 hit = oracle(item)
-                if hit is not None:
-                    return hit
+                if hit is None:
+                    continue
+                term = _match_text(hit)
+                found = re.search(re.escape(term), item, re.IGNORECASE) if term else None
+                if not found:
+                    continue
+                if _suppressed_at(item, found.start(), found.end(), keywords, prohibitive):
+                    continue
+                # The live gate drops a noun-after item itself. Re-asserting it
+                # false-DENYs an ordinary body. Only an item the gate hits, and
+                # that no suppression covers, is an order.
+                if oracle(item) is None:
+                    continue
+                return hit
         offset += len(line) + 1
     return None
 

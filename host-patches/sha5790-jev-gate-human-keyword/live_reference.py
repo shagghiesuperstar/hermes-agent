@@ -2,9 +2,12 @@
 
 WHY THIS FILE EXISTS
 ====================
-The live gate module (``jev_gate.py``) is not on this host and is not in any
-reachable repository; the only reachable surface is the reverse-forwarded loopback
+The live gate module (``jev_gate.py``) was not readable from the lane that
+measured these rules; that lane reached it through a reverse-forwarded loopback
 ``POST /v1/classify`` (``{"ok": true, "service": "jev-gate", "host": "scooby"}``).
+On the host that actually runs the gate the module is a local file and the
+listener is a local python process, not an ssh forward. This model is the
+measured HUMAN branch either way; it is not a claim that the file is absent.
 So the live predicate is *measured*, not copied: every rule below was discovered by
 probing the live service and is pinned by a fixture in ``fixtures.py`` plus a
 candidate-vs-live column check in ``differential.py``. ``differential.py`` fails if
