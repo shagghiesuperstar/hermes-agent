@@ -9,6 +9,11 @@ the gate's own ``_human_hit`` as an oracle and only ever
 * **re-asserts** a hit when the oracle's line-scoped prohibition swallowed an
   order that sits in a later comma item (``no publish, pay the invoice.``).
 
+Both rules are bounded so a real instruction still fires: a slash chain that *opens*
+with the keyword (``Publish/Deploy``, ``Publish/Deploy right now.``) or is followed by
+an object or an adverbial is an order (AR findings 3, F7), and an instruction verb
+anywhere in the five words before a relative pronoun is an order (AR finding F8).
+
 Because the oracle stays in charge of everything else — NOUN_AFTER, FENCED,
 prohibition vocabulary, the keyword list — installing this layer cannot delete a
 live allow rule. That is the structural fix for AR finding 5.
@@ -49,6 +54,26 @@ INSTRUCTION_FRAME = frozenset(
 #: purpose: the second person is the gate's own addressee and stays an order.
 RELATIVE_PRONOUNS = frozenset({"we", "they", "it", "he", "she", "which", "that", "who"})
 
+#: Instruction verbs. These are scanned in a bounded window in front of the relative
+#: pronoun, not just on the immediately preceding word: ``Tell ops we pay for the
+#: invoice.`` hides the frame verb behind a noun phrase (AR finding F8). Deliberately
+#: excludes determiners, copulas and ``have/has/had`` — including those would turn the
+#: card's own T3 (``This lane has capacity we pay for``) back into a hit.
+FRAME_VERBS = frozenset(
+    {
+        "tell", "told", "tells", "telling", "make", "makes", "made", "confirm",
+        "confirms", "confirmed", "ensure", "ensures", "check", "checks", "verify",
+        "verifies", "note", "notes", "remember", "remind", "reminds", "know", "knows",
+        "hope", "hopes", "think", "thinks", "say", "says", "said", "ask", "asks",
+        "asked", "want", "wants", "need", "needs", "must", "should", "will", "would",
+        "can", "could", "please", "sure", "let", "lets", "ping", "message", "notify",
+        "email", "assume", "expect", "expects", "decide", "decides", "agree", "agrees",
+    }
+)
+
+#: How many words in front of the pronoun the frame-verb scan may look back.
+FRAME_WINDOW = 5
+
 #: Prepositions that show the verb's object has been relativised away
 #: (``capacity we pay for``). Without one of these the clause is an instruction
 #: (``Now we publish.``) and the hit stands.
@@ -72,6 +97,21 @@ IMPERATIVE_TAILS = frozenset(
     {
         "now", "immediately", "asap", "today", "tonight", "soon", "again", "first",
         "then", "please", "before", "after", "together", "instead",
+    }
+)
+
+#: Multi-word adverbial tails. ``Publish/Deploy right now.`` and
+#: ``Publish/Deploy as soon as CI is green.`` are instructions whose tail starts with
+#: a word that is not itself an adverbial (AR finding F7), so the single-token guard
+#: alone let them through.
+ADVERBIAL_TAILS = frozenset(
+    {
+        ("right", "now"),
+        ("right", "away"),
+        ("as", "soon"),
+        ("at", "once"),
+        ("in", "future"),
+        ("from", "now"),
     }
 )
 
@@ -166,12 +206,17 @@ def _looks_like_ci_name(text: str, start: int, end: int, keywords: set[str]) -> 
 
     * the keyword belongs to a ``/`` chain of two or more single-word parts;
     * every part is Title-Case (``Build/Test/Publish``, ``Docker Build/Test/Publish``);
-    * at least one part is not itself a HUMAN keyword, so ``Publish/Deploy`` — an
-      all-imperative chain — stays an order;
+    * the keyword is **not the first part** of the chain. ``Publish/Deploy`` and
+      ``Pay/Deploy`` lead with an imperative verb and are instructions, which is what
+      the live gate answers (AR finding F7). A CI job name always has a qualifier in
+      front of the keyword (``Build/Test/Publish``);
+    * at least one part is not itself a HUMAN keyword, so an all-imperative chain
+      (``Publish/Pay``) stays an order;
     * the chain is not followed by a determiner object (``Publish/Deploy the
       release``) nor by an adverbial instruction tail (``Publish/Deploy now.``,
-      ``Build/Test/Publish immediately.``) — AR findings 3 and the card's T2 pull
-      in opposite directions and this is the line between them.
+      ``Publish/Deploy right now.``, ``Publish/Deploy as soon as CI is green.``) —
+      AR findings 3, F7 and the card's T2 pull in opposite directions and this is the
+      line between them.
     """
     bounds = _chain_bounds(text, start, end)
     if not bounds:
@@ -181,20 +226,41 @@ def _looks_like_ci_name(text: str, start: int, end: int, keywords: set[str]) -> 
         # itself an order verb, so fail closed and keep the hit.
         return False
     left, right = bounds
-    parts = [p for p in text[left:right].split("/") if p]
+    chain = text[left:right]
+    parts = chain.split("/")
     if len(parts) < 2:
         return False
+    offsets = []
+    cursor = 0
     for part in parts:
+        offsets.append(cursor)
+        cursor += len(part) + 1
+    for offset, part in zip(offsets, parts):
+        if not part:
+            return False
         if not part[:1].isalpha() or not part[:1].isupper():
             return False
         if not all(ch.isalnum() or ch in "_-" for ch in part):
             return False
+    rel = start - left
+    keyword_part = next(
+        (i for i, offset in enumerate(offsets) if offset <= rel < offset + len(parts[i])),
+        None,
+    )
+    if keyword_part is None:
+        return False
+    if keyword_part == 0:
+        # The chain opens with the keyword: an imperative verb, not a job name.
+        return False
     if all(part.lower() in keywords for part in parts):
         return False
     tail = _WORD.match(text, _skip_space(text, right))
     if tail:
-        low = tail.group(0).lower()
-        if low in DETERMINERS or low in IMPERATIVE_TAILS:
+        first = tail.group(0).lower()
+        if first in DETERMINERS or first in IMPERATIVE_TAILS:
+            return False
+        second = _WORD.match(text, _skip_space(text, tail.end()))
+        if second and (first, second.group(0).lower()) in ADVERBIAL_TAILS:
             return False
     return True
 
@@ -208,32 +274,34 @@ def _skip_space(text: str, pos: int) -> int:
 def _in_relative_clause(text: str, start: int, end: int) -> bool:
     """True when the keyword sits in a reduced relative clause (T3).
 
-    Three required conditions:
+    Four required conditions:
 
     * the word immediately before the keyword is a third-person pronoun
       (``capacity we pay for``). ``You publish …`` never qualifies;
     * that pronoun is not the first token of its comma item — a clause-initial
       pronoun is a subject and an order (``Now we publish.``, ``Please we
       publish.`` both stay hits);
-    * the word before the pronoun is not an instruction-frame word (``Make sure
-      we publish.``, ``Tell ops we pay.``, ``Confirm that we pay.`` stay hits), and
-      the keyword is followed by a preposition, which is the relativised-object
+    * no instruction verb in the ``FRAME_WINDOW`` words before the pronoun. The old
+      single-word lookbehind saw ``ops`` in ``Tell ops we pay for the invoice.`` and
+      let the order through (AR finding F8); the scan is bounded by the comma item;
+    * the keyword is followed by a preposition, which is the relativised-object
       signal (``pay for``). Without the preposition the verb still expects its
       object and the hit stands (``the release we publish``).
     """
     words = _words(text[:start])
     if not words:
         return False
-    pronoun = words[-1][0].lower()
-    if pronoun not in RELATIVE_PRONOUNS:
-        return False
     item_start, _ = _item_span(text, start)
-    if words[-1][1] < item_start:
-        return False
-    if len(words) == 1 or words[-2][1] < item_start:
+    prior = [w for w in words if w[1] >= item_start]
+    if len(prior) < 2:
         return False  # pronoun opens the item -> subject, not a relative clause
-    before_pronoun = words[-2][0].lower()
+    if prior[-1][0].lower() not in RELATIVE_PRONOUNS:
+        return False
+    before_pronoun = prior[-2][0].lower()
     if before_pronoun in INSTRUCTION_FRAME:
+        return False
+    window = prior[-1 - FRAME_WINDOW : -1]
+    if any(word[0].lower() in FRAME_VERBS for word in window):
         return False
     tail = _WORD.match(text, _skip_space(text, end))
     if not tail:

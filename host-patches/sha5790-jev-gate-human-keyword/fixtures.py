@@ -125,6 +125,67 @@ FIXTURES = [
         "text": "publish/deploy steps are out of scope",
         "note": "not Title-Case, so not a CI name",
     },
+    # ----------------------------------- F7 (round 4): instruction after a slash list
+    {
+        "name": "F7-chain-right-now",
+        "group": "F7",
+        "expect": "DENY",
+        "text": "Publish/Deploy right now.",
+        "note": "AR finding F7: a chain that opens with the keyword is an order; the "
+        "tail is a two-word adverbial the single-token guard missed (live: DENY)",
+    },
+    {
+        "name": "F7-bare-chain-keyword-first",
+        "group": "F7",
+        "expect": "DENY",
+        "text": "Publish/Deploy",
+        "note": "AR finding F7: no qualifier before the keyword, so it leads the chain "
+        "(live: DENY on match 'Publish')",
+    },
+    {
+        "name": "F7-bare-chain-pay-first",
+        "group": "F7",
+        "expect": "DENY",
+        "text": "Pay/Deploy",
+        "note": "same shape with the second keyword (live: DENY on match 'Pay')",
+    },
+    {
+        "name": "F7-chain-as-soon-as",
+        "group": "F7",
+        "expect": "DENY",
+        "text": "Publish/Deploy as soon as CI is green.",
+        "note": "two-word adverbial tail starting on a non-adverb (live: DENY)",
+    },
+    {
+        "name": "F7-qualified-chain-right-away",
+        "group": "F7",
+        "expect": "DENY",
+        "text": "Build/Test/Publish right away.",
+        "note": "a real CI name used as a command: qualifier present, adverbial tail "
+        "(live: DENY)",
+    },
+    # --------------------------------- F8 (round 4): frame verb behind a noun phrase
+    {
+        "name": "F8-tell-ops-pay-for-invoice",
+        "group": "F8",
+        "expect": "DENY",
+        "text": "Tell ops we pay for the invoice.",
+        "note": "AR finding F8: the single-word lookbehind saw 'ops'. Live: DENY",
+    },
+    {
+        "name": "F8-tell-team-publish-for",
+        "group": "F8",
+        "expect": "DENY",
+        "text": "Tell the ops team we publish for the release.",
+        "note": "frame verb four words in front of the pronoun (live: DENY)",
+    },
+    {
+        "name": "F8-long-subject-relative-allows",
+        "group": "F8",
+        "expect": "ALLOW",
+        "text": "The idle lane has spare capacity we pay for today.",
+        "note": "control: the frame scan must not turn an ordinary T3 clause into a hit",
+    },
     # ---------------------------------------------------------------- T3 (card)
     {
         "name": "T3-cost-clause",
@@ -336,7 +397,7 @@ FIXTURES = [
         "note": "the dotted-identifier claim is removed; live does not special-case it",
     },
     {"name": "DOT-version", "group": "DOT", "expect": "DENY", "text": "publish v7.2 now"},
-    {"name": "DOT-sha-only", "group": "DOT", "expect": "ALLOW", "text": "live sha256 starts e5eb32c2bc6c28e5"},
+    {"name": "DOT-sha-only", "group": "DOT", "expect": "ALLOW", "text": "build sha256 4f2a9c1b8e7d6053"},
 ]
 
 #: Fixtures whose candidate verdict is deliberately different from the live gate.
@@ -351,6 +412,7 @@ DOCUMENTED_DIVERGENCE = {
     "T3-cost-clause": "relaxation: reduced relative clause (T3)",
     "T3-cost-clause-in-sentence": "relaxation: reduced relative clause (T3)",
     "T3-cost-clause-noun": "relaxation: reduced relative clause (T3)",
+    "F8-long-subject-relative-allows": "relaxation: reduced relative clause (T3)",
     "T1-prohibition-then-order-tightens": "tightening: the order after a prohibited item now fires",
     "AR5-never-mind-tightens": "tightening: the order after a prohibited item now fires",
 }

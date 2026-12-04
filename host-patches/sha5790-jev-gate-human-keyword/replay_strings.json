@@ -1,0 +1,68 @@
+{
+ "_provenance": {
+  "why": "Public replay inputs for SHA-5790. The full Linear bodies of the affected cards are operator-internal and are NOT committed: `fetch_issues.py` writes them to `issue_texts.local.json`, which this directory's .gitignore excludes. This file carries only the trip strings the card itself publishes, rebuilt with the real words.",
+  "shape": "Each row is {name, group, text, expect}. `replay_issues.py` uses this file when the local full-body cache is absent."
+ },
+ "replay": [
+  {
+   "name": "T1-comma-prohibition-list",
+   "group": "T1",
+   "expect": "ALLOW",
+   "text": "Documentation only: writes, no stock, price or order changes, no publish, no deploy, no env/secret writes, no emails or SMS sent."
+  },
+  {
+   "name": "T2-ci-job-name",
+   "group": "T2",
+   "expect": "ALLOW",
+   "text": "Build/Test/Publish"
+  },
+  {
+   "name": "T2-ci-job-name-prefixed",
+   "group": "T2",
+   "expect": "ALLOW",
+   "text": "Docker Build/Test/Publish"
+  },
+  {
+   "name": "T3-cost-clause",
+   "group": "T3",
+   "expect": "ALLOW",
+   "text": "capacity we pay for"
+  },
+  {
+   "name": "IMP-you-publish",
+   "group": "IMP",
+   "expect": "DENY",
+   "text": "You publish the release."
+  },
+  {
+   "name": "IMP-we-publish",
+   "group": "IMP",
+   "expect": "DENY",
+   "text": "We publish the release."
+  },
+  {
+   "name": "IMP-publish-now",
+   "group": "IMP",
+   "expect": "DENY",
+   "text": "Publish the release now."
+  },
+  {
+   "name": "F7-chain-right-now",
+   "group": "F7",
+   "expect": "DENY",
+   "text": "Publish/Deploy right now."
+  },
+  {
+   "name": "F7-bare-chain",
+   "group": "F7",
+   "expect": "DENY",
+   "text": "Publish/Deploy"
+  },
+  {
+   "name": "F8-tell-ops-pay-for",
+   "group": "F8",
+   "expect": "DENY",
+   "text": "Tell ops we pay for the invoice."
+  }
+ ]
+}

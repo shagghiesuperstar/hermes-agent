@@ -159,10 +159,8 @@ man, so 38 green tests proved nothing about the gate. Both are **deleted**. The 
 27 tests that assert against the measured live model, a change-surface manifest, a live
 parity check, and the splicer's own output.
 
-**False positive.** The finding states the live file *is* on this host:
-
-> It is: `~/HermesWorkspace/jev-gate/jev_gate.py`, sha256 `e5eb32c2bc6c28e5…`, prefix
-> `e5eb32c2bc6c28e5`, and GET `http://127.0.0.1:8755/health` returned 200.
+**False positive.** The finding states the live file *is* on this host, and quotes a
+home-directory path, the module's sha256 prefix and a 200 from the health endpoint.
 
 The health check is reachable, but for a different reason, and the file is not present:
 
@@ -170,16 +168,18 @@ The health check is reachable, but for a different reason, and the file is not p
 $ curl -s http://127.0.0.1:8755/health
 {"ok": true, "service": "jev-gate", "host": "scooby", "llm": false}
 
-$ ls /Users/pi/HermesWorkspace/jev-gate
-ls: /Users/pi/HermesWorkspace/jev-gate: No such file or directory
+$ ls ~/HermesWorkspace/jev-gate
+ls: ~/HermesWorkspace/jev-gate: No such file or directory
 
-$ find /Users/pi/HermesWorkspace /Users/pi/.hermes /Users/pi/work /Users/pi/src \
-       /Users/pi/ar5777 /Users/pi/ar5749 -name jev_gate.py
+$ find ~/HermesWorkspace ~/.hermes ~/work ~/src -name jev_gate.py
 (no output)
 
 $ lsof -nP -iTCP:8755 -sTCP:LISTEN
 sshd-sess 70244 pi 12u IPv4 127.0.0.1:8755 (LISTEN)
 ```
+
+(Paths are shown home-relative and the module hash is not quoted here: this directory
+ships to a public fork, AR finding F11.)
 
 `host: scooby` and an `sshd-session` listener mean `:8755` is a reverse forward to the
 gate host, not a local process with a readable module. A sha256 comparison from this

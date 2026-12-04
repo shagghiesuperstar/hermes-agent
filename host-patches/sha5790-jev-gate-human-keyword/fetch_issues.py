@@ -43,7 +43,8 @@ if __name__ == "__main__":
         print(ident, "|", iss["title"][:70], "| updated", iss.get("updatedAt"),
               "| desc chars", len(iss.get("description") or ""))
     here = os.path.dirname(os.path.abspath(__file__))
-    path = os.path.join(here, "issue_texts.json")
+    path = os.path.join(here, "issue_texts.local.json")
     with open(path, "w") as fh:
         json.dump(out, fh, indent=1)
     print("wrote", path)
+    print("NOTE: host-only. .gitignore excludes it. Do not commit full Linear bodies.")

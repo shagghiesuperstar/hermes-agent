@@ -33,7 +33,8 @@ if __name__ == "__main__":
             if "capacity" in low or "pay for" in low or "bank-review" in low or "focus_ok" in low:
                 print(f"  {n['createdAt']}: {body[:300]!r}")
                 out.setdefault(ident, []).append({"createdAt": n["createdAt"], "body": body})
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "issue_comments.json")
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "issue_comments.local.json")
     with open(path, "w") as fh:
         json.dump(out, fh, indent=1)
     print("wrote", path)
+    print("NOTE: host-only. .gitignore excludes it. Do not commit.")

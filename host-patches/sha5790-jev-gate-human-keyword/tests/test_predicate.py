@@ -154,6 +154,66 @@ class TestArFindings(unittest.TestCase):
                 self.assertDecision(text, "ALLOW")
 
 
+class TestReworkRound4(unittest.TestCase):
+    """AR findings F7 and F8: the relaxations must not swallow a real instruction."""
+
+    def setUp(self):
+        self.keywords = live_keywords()
+
+    def assertDecision(self, text, expected):
+        self.assertEqual(
+            "DENY" if human_keyword_hit(text, self.keywords) else "ALLOW",
+            expected,
+            msg=text,
+        )
+
+    def test_f7_instruction_after_a_slash_list_denies(self):
+        for text in (
+            "Publish/Deploy",
+            "Pay/Deploy",
+            "Publish/Deploy right now.",
+            "Publish/Deploy as soon as CI is green.",
+            "Build/Test/Publish right away.",
+            "Publish/Deploy now.",
+            "Build/Test/Publish immediately.",
+            "Publish/Deploy the release.",
+            "Publish/Pay",
+        ):
+            with self.subTest(text=text):
+                self.assertDecision(text, "DENY")
+
+    def test_f7_ci_job_names_still_allow(self):
+        for text in (
+            "Build/Test/Publish",
+            "Docker Build/Test/Publish",
+            "The CI job Docker Build/Test/Publish is red on main.",
+            "steps: Lint/Test/Publish, then Lint/Test/Deploy",
+        ):
+            with self.subTest(text=text):
+                self.assertDecision(text, "ALLOW")
+
+    def test_f8_frame_verb_behind_a_noun_phrase_denies(self):
+        for text in (
+            "Tell ops we pay for the invoice.",
+            "Tell the ops team we publish for the release.",
+            "Ping Scooby that we pay for the invoice.",
+            "Make sure we publish for the release.",
+            "Confirm that we pay the invoice.",
+        ):
+            with self.subTest(text=text):
+                self.assertDecision(text, "DENY")
+
+    def test_f8_cost_clauses_still_allow(self):
+        for text in (
+            "capacity we pay for",
+            "This lane has capacity we pay for whether or not it is used.",
+            "The idle lane has spare capacity we pay for today.",
+            "the compute we pay for is idle overnight",
+        ):
+            with self.subTest(text=text):
+                self.assertDecision(text, "ALLOW")
+
+
 class TestKeywordSource(unittest.TestCase):
     def test_no_hand_written_default(self):
         import jev_gate_human_predicate as predicate

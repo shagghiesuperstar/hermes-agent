@@ -1,0 +1,8 @@
+__pycache__/
+*.local.json
+issue_texts.json
+issue_comments.json
+issue_texts.local.json
+issue_comments.local.json
+*.bak-*
+*.sha5790.tmp
