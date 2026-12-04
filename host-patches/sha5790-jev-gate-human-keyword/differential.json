@@ -1438,13 +1438,58 @@
    ],
    "documented": "relaxation: reduced relative clause (T3)",
    "note": "control: 'ask' preceded by a possessive is a noun, not a frame verb"
+  },
+  {
+   "name": "R5-frame-instruct",
+   "group": "R5",
+   "text": "Instruct ops we pay for the invoice.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "pay",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": "'instruct' was missing from the frame verbs; live: DENY"
+  },
+  {
+   "name": "R5-frame-direct",
+   "group": "R5",
+   "text": "Direct the team we publish for the release.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": "same class, another directive synonym; live: DENY"
+  },
+  {
+   "name": "R5-frame-nominalised-request",
+   "group": "R5",
+   "text": "the request we pay for is already queued",
+   "expect": "ALLOW",
+   "legacy": "DENY",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "live_match": "pay",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "relaxation: reduced relative clause (T3)",
+   "note": "control: the determiner guard keeps a nominalised directive descriptive"
   }
  ],
  "summary": {
-  "fixtures": 95,
+  "fixtures": 98,
   "legacy_mismatch": 0,
   "candidate_mismatch": 0,
-  "change_surface": 16,
+  "change_surface": 17,
   "undocumented_divergence": 0
  }
 }

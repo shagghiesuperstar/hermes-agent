@@ -472,6 +472,29 @@ FIXTURES = [
         "text": "our ask price reflects the capacity we pay for today",
         "note": "control: 'ask' preceded by a possessive is a noun, not a frame verb",
     },
+    # F5 (self-found by the class probe after the round-5 fixes): the frame scan is
+    # lexical, so a directive verb outside the list failed open.
+    {
+        "name": "R5-frame-instruct",
+        "group": "R5",
+        "expect": "DENY",
+        "text": "Instruct ops we pay for the invoice.",
+        "note": "'instruct' was missing from the frame verbs; live: DENY",
+    },
+    {
+        "name": "R5-frame-direct",
+        "group": "R5",
+        "expect": "DENY",
+        "text": "Direct the team we publish for the release.",
+        "note": "same class, another directive synonym; live: DENY",
+    },
+    {
+        "name": "R5-frame-nominalised-request",
+        "group": "R5",
+        "expect": "ALLOW",
+        "text": "the request we pay for is already queued",
+        "note": "control: the determiner guard keeps a nominalised directive descriptive",
+    },
 ]
 
 #: Fixtures whose candidate verdict is deliberately different from the live gate.
@@ -490,6 +513,7 @@ DOCUMENTED_DIVERGENCE = {
     "F8-long-subject-relative-allows": "relaxation: reduced relative clause (T3)",
     "R5-long-frame-control-cost": "relaxation: reduced relative clause (T3)",
     "R5-nominalised-ask-cost": "relaxation: reduced relative clause (T3)",
+    "R5-frame-nominalised-request": "relaxation: reduced relative clause (T3)",
     "T1-prohibition-then-order-tightens": "tightening: the order after a prohibited item now fires",
     "AR5-never-mind-tightens": "tightening: the order after a prohibited item now fires",
 }

@@ -179,9 +179,26 @@ class TestFrameLength(unittest.TestCase):
         for text in (
             "our ask price reflects the capacity we pay for today",
             "the check window covers the capacity we pay for",
+            "the request we pay for is already queued",
         ):
             with self.subTest(text=text):
                 self.assertDecision(text, "ALLOW")
+
+    def test_directive_synonyms_are_frames(self):
+        """F5 (self-found by the class probe): the verb scan is lexical and leaked.
+
+        `Instruct ops we pay for the invoice.` ALLOWed on the first round-5 build because
+        `instruct` was not in FRAME_VERBS. The list now covers the directive synonyms and
+        this sweep keeps the hole closed for the shapes a card actually uses.
+        """
+        for verb in (
+            "Tell", "Ask", "Ping", "Notify", "Instruct", "Direct", "Order", "Request",
+            "Brief", "Alert", "Advise", "Inform", "Warn", "Command", "Summon", "Page",
+            "Text", "Call", "Mail", "Loop", "Remind", "Make sure",
+        ):
+            text = f"{verb} ops we pay for the invoice."
+            with self.subTest(verb=verb):
+                self.assertDecision(text, "DENY")
 
 
 if __name__ == "__main__":

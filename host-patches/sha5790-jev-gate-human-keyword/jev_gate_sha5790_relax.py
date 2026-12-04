@@ -68,6 +68,17 @@ FRAME_VERBS = frozenset(
         "asked", "want", "wants", "need", "needs", "must", "should", "will", "would",
         "can", "could", "please", "sure", "let", "lets", "ping", "message", "notify",
         "email", "assume", "expect", "expects", "decide", "decides", "agree", "agrees",
+        # Directive synonyms. The scan is lexical, so a directive verb that is not
+        # named here fails OPEN -- `Instruct ops we pay for the invoice.` was found by
+        # the class probe and is pinned as a fixture. The determiner guard below keeps
+        # the nominalised use ("the request we pay for") descriptive.
+        "instruct", "instructs", "instructed", "instructing", "direct", "directs",
+        "directed", "order", "orders", "ordered", "request", "requests", "requested",
+        "brief", "briefs", "briefed", "alert", "alerts", "alerted", "advise",
+        "advises", "advised", "inform", "informs", "informed", "warn", "warns",
+        "warned", "command", "commands", "commanded", "summon", "summons", "summoned",
+        "page", "pages", "paged", "text", "texts", "texted", "call", "calls", "called",
+        "mail", "mails", "mailed", "loop", "loops", "looped",
     }
 )
 
