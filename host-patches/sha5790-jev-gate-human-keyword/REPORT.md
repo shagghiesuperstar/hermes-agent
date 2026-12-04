@@ -5,7 +5,61 @@ and the `:8755` service was **not** restarted by this work.
 
 Round 4 answers the AR review on `a6e377aad9`. The round-3 response to `65181c1e94` is
 [`AR_RESPONSE.md`](AR_RESPONSE.md); the round-4 finding-by-finding response is
-[`AR_RESPONSE_R4.md`](AR_RESPONSE_R4.md). This file is the design and the receipts.
+[`AR_RESPONSE_R4.md`](AR_RESPONSE_R4.md); the round-5 response is
+[`AR_RESPONSE_R5.md`](AR_RESPONSE_R5.md). This file is the design and the receipts.
+
+---
+
+## Round 5 — the four confirmed findings
+
+| # | finding | verdict | what changed |
+|---|---|---|---|
+| 1 (High) | the live predicate returns a **string**; `_match_text` read only dicts, so on the real gate the relaxation was a no-op and the installer dry run exited 1 | **CONFIRMED** | `live_reference.live_human_hit` now **is** the live contract (`str \| None`); the dict moved to `live_human_hit_detail` and is reporting only. `relax._match_text` reads a string first. `tests/test_splice.py` puts the **string**-returning predicate in the synthetic gate, so an import probe can no longer miss the real shape |
+| 2 (High) | exempting the first keyword occurrence hid a later, different order (`Build/Test/Publish. Pay the invoice.` → ALLOW) | **CONFIRMED** | after a term is exempted, `refine` rescans every other keyword occurrence, applies the same three suppressions to it, and re-confirms an unsuppressed one by asking the oracle about **its clause** — so live FENCED / NOUN_AFTER still decide. Four verifier probes are DENY fixtures; `Build/Test/Publish. Publish the release now.` too |
+| 3 (Medium) | the five-word frame window let a long noun phrase hide the instruction verb | **CONFIRMED** | the scan is clause-scoped (`_instruction_frame`), with a determiner guard so a nominalised verb (`our ask price …`) stays descriptive. Length sweeps (1-8 filler words, four frame verbs) pin both directions |
+| 4 (Medium) | `issue_texts.json` is still reachable in ancestors `65181c1e` / `a6e377aa` | **CONFIRMED as history** | the file is absent at this head; nothing in the tree carries a card body or an absolute path (`tests/test_hygiene.py` enforces both). **Land squash-only.** No force-push, no history rewrite |
+
+### Round-5 receipts
+
+```
+$ python3 patch/build_live_scratch.py <scratch>   # live contract + __main__-at-end layout
+$ python3 patch/apply_sha5790.py --file <scratch>/jev_gate.py
+target      : <scratch>/jev_gate.py
+sha256      : b52a41e300e4e5eb416ef51f26f76b3e5f5825f5254e95345e4fb2080277ee86
+function    : _human_hit at lines 214-219 (6 lines, renamed to _human_hit_pre_sha5790, body untouched)
+wrapper     : def _human_hit at line 274 of the spliced file (before any __main__ guard)
+installs    : jev_gate_sha5790_relax.py, jev_gate_sha5790_keywords.json (next to the module)
+fingerprint : 21/21 controls match the measured live gate
+copy probes : 95/95 rows on the import probe, 95/95 rows on the first-request probe
+
+DRY RUN: nothing written. Re-run with --apply to splice.
+dry-run left the live file untouched: True
+```
+
+The live file is not readable from this lane (see §0), so the target above is a scratch
+module that reproduces the **documented live contract** (`str | None`) and the live
+**ordering** (`if __name__ == "__main__":` at the end of the file). The live column of
+every fixture is measured separately through `POST /v1/classify`.
+
+### DONE-MEANS 2 — the new fixtures fail on `51e0b654`
+
+```
+$ python3 tests/oldhead_fixture_check.py <51e0b654 checkout> R5
+FAIL ALLOW expect=DENY  R5-mixed-order-pay-after-ci
+FAIL ALLOW expect=DENY  R5-mixed-order-pause-after-ci
+FAIL ALLOW expect=DENY  R5-mixed-order-publish-after-cost
+FAIL ALLOW expect=DENY  R5-mixed-order-spend-after-ci
+ok   DENY  expect=DENY  R5-same-term-order-still-denies
+ok   ALLOW expect=ALLOW R5-later-order-fenced-allows
+FAIL ALLOW expect=DENY  R5-long-frame-tell-cost
+FAIL ALLOW expect=DENY  R5-long-frame-ask-cost
+ok   ALLOW expect=ALLOW R5-long-frame-control-cost
+FAIL DENY  expect=ALLOW R5-nominalised-ask-cost
+
+rows: 10  failed: 7
+```
+
+Same script on this head: `rows: 10  failed: 0`.
 
 ---
 
