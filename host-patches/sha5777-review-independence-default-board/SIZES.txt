@@ -1,6 +1,8 @@
-    6685  README.md
-    7834  family_guard.py
-    9577  fleet_family.py
-   10574  host-tests/test_sha5777_default_board_gate.py
-   14203  remote_build_ledger.py
-  205344  review_independence.py
+      8242  README.md
+      7834  family_guard.py
+      9577  fleet_family.py
+    202062  fixtures/gate_r8.py
+     18939  forward_port_sha5777.py
+     12858  host-tests/test_sha5777_default_board_gate.py
+      6989  host-tests/test_sha5777_forward_port.py
+     14203  remote_build_ledger.py

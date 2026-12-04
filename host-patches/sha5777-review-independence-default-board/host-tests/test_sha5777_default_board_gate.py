@@ -1,23 +1,17 @@
-"""SHA-5777 fixtures: a default-board card must reach a merge-check DECISION, not rc 15.
+"""SHA-5777: the default board is an ALLOWLISTED merge-check board.
 
-The defect (measured on scooby 2026-12-02, t_9f97aa4c / t_ef2244d1; reproduced on pi
-2026-12-04, root-db card t_0fd4ed7f): GATE_BOARD_ALLOWLIST named only board DIRECTORIES, but
-the default board is the home-root db ``~/.hermes/kanban.db``. Every card that lived there
-therefore resolved to no board at all and ``--merge-check`` answered rc 15
-``not on an allowlisted board`` on every call -- a bookkeeping refusal, not an evidence one.
+Defect: ``GATE_BOARD_ALLOWLIST`` named only board directories
+(``~/.hermes/kanban/boards/<slug>/kanban.db``), but the default board is the home-root db
+``~/.hermes/kanban.db`` (hermes_cli/kanban_db_workspace.py:121).  ``--merge-check`` therefore
+answered rc 15 ``not on an allowlisted board`` for every card on the default board -- a
+bookkeeping refusal, not an evidence one (measured on scooby 2026-12-02, t_9f97aa4c /
+t_ef2244d1; reproduced on pi 2026-12-04, root-db card t_0fd4ed7f).
 
-Run GREEN (this PR's copy):
-    python3 -m unittest test_sha5777_default_board_gate -v
-
-Run RED (the pre-fix copy -- the default-board test fails with rc 15):
-    RI_MODULE_PATH=/Users/pi/.hermes/profiles/pi/cache/scratch/sha5777-src/review_independence.py \
-      python3 -m unittest test_sha5777_default_board_gate -v
-
-The suite is hermetic: it builds its own HOME (the default board, an allowlisted named board,
-a NON-allowlisted named board and a scratch db outside the scan root), so it never reads or
-writes the operator's real kanban db. ``GATE_BOARD_ALLOWLIST`` is NOT monkeypatched here --
-that is the point of the card -- so a real import under a temp HOME is what the assertions
-see.
+The suite does NOT test a replacement copy of the sealed program.  It applies the shipped
+forward port (``forward_port_sha5777.py``) to the r8 sealed-lineage artifact in
+``fixtures/gate_r8.py`` -- the same edits, with the same anchors the port applies to the
+sealed file -- and drives the resulting gate under a private HOME.  When ``RI_MODULE_PATH``
+is set (post-install verification), that file is used as-is.
 """
 from __future__ import annotations
 
@@ -25,6 +19,7 @@ import importlib.util
 import json
 import os
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -32,14 +27,17 @@ from pathlib import Path
 from unittest import mock
 
 PKG = Path(__file__).resolve().parent.parent
+FIXTURE = PKG / "fixtures" / "gate_r8.py"
+PORT = PKG / "forward_port_sha5777.py"
+FIXTURE_SHA = "c042dfaddab4387492985e5b0440fa22160c0d18e50552b3f3d81df52e5ecfdb"
 
 
-def _load_gate(path: Path):
-    spec = importlib.util.spec_from_file_location("review_independence", path)
+def _load_gate(path: Path, name: str):
+    spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
         raise AssertionError(f"gate missing: {path}")
     mod = importlib.util.module_from_spec(spec)
-    sys.modules["review_independence"] = mod
+    sys.modules[name] = mod
     spec.loader.exec_module(mod)
     return mod
 
@@ -91,52 +89,60 @@ def _db(path, cards, runs=(), comments=()):
     con.close()
 
 
-# One review card that the gate can VERDIATE (rc 0) when it can read the card at all: an
-# AR-shaped title, a durable builder comment, and a reviewer run whose served engine is a
-# different family. Identical shape to the SHA-5749 fixtures, so a failure here is about
-# WHERE the card lives, not about builder provenance.
-_PASSING_CARD = (
-    "t_root",
-    "[AR] grade the packet",
-    "Grade the attached packet.",
-    "redcell",
-)
+def build_patched_gate(dest: Path) -> Path:
+    """Apply the shipped forward port to a copy of the r8 fixture and return the gate path."""
+    dest.mkdir(parents=True, exist_ok=True)
+    gate = dest / "review_independence.py"
+    gate.write_bytes(FIXTURE.read_bytes())
+    for sibling in ("family_guard.py", "fleet_family.py", "remote_build_ledger.py"):
+        (dest / sibling).write_bytes((PKG / sibling).read_bytes())
+    proc = subprocess.run(
+        [sys.executable, str(PORT), "--file", str(gate), "--apply", "--allow-sha", FIXTURE_SHA],
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        raise AssertionError(
+            f"forward port failed rc={proc.returncode}\n{proc.stdout}\n{proc.stderr}"
+        )
+    return gate
+
+
+# One review card the gate can VERDIATE (rc 0) once it can read the card at all: AR-shaped
+# title, durable builder comment, reviewer run whose served engine is another family.
+_PASSING_CARD = ("t_root", "[AR] grade the packet", "Grade the attached packet.", "redcell")
 _PASSING_RUNS = [
     (1, "t_root", "redcell", json.dumps({"worker_session_id": "sess-rev"}), 9, "completed"),
 ]
 _PASSING_COMMENTS = [("t_root", "orchestrator", "BUILDER: deepseek")]
 
 
-class Sha5777DefaultBoardGate(unittest.TestCase):
+class _GateHarness(unittest.TestCase):
+    gate_path: Path
+
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
-        cls.home = Path(cls.tmp.name) / "home"
+        root = Path(cls.tmp.name)
+        cls.home = root / "home"
         cls.hermes = cls.home / ".hermes"
         cls.boards = cls.hermes / "kanban" / "boards"
         cls.default_db = cls.hermes / "kanban.db"
         cls.allowlisted_db = cls.boards / "bank-readiness" / "kanban.db"
         cls.other_board_db = cls.boards / "growth" / "kanban.db"
-        cls.scratch_db = Path(cls.tmp.name) / "scratch" / "kanban.db"
-        cls.state = Path(cls.tmp.name) / "state"
-        for d in (
-            cls.hermes,
-            cls.boards / "bank-readiness",
-            cls.boards / "growth",
-            cls.state,
-        ):
+        cls.scratch_db = root / "scratch" / "kanban.db"
+        cls.state = root / "state"
+        for d in (cls.hermes, cls.boards / "bank-readiness", cls.boards / "growth", cls.state):
             d.mkdir(parents=True, exist_ok=True)
         # The allowlist is computed at import time from Path.home(); import the REAL gate
         # under a temp HOME so the assertions exercise the real constant.
         cls._env = mock.patch.dict(
-            os.environ,
-            {"HOME": str(cls.home), "RI_STATE_DIR": str(cls.state)},
-            clear=False,
+            os.environ, {"HOME": str(cls.home), "RI_STATE_DIR": str(cls.state)}, clear=False
         )
         cls._env.start()
         for var in ("RI_BOARD_DBS", "HERMES_KANBAN_DB"):
             os.environ.pop(var, None)
-        cls.ri = _load_gate(Path(os.environ.get("RI_MODULE_PATH") or PKG / "review_independence.py"))
+        cls.ri = _load_gate(cls.gate_path, "review_independence_under_test")
 
     @classmethod
     def tearDownClass(cls):
@@ -157,12 +163,25 @@ class Sha5777DefaultBoardGate(unittest.TestCase):
         )
 
     def _default_board_pass_card(self):
-        _db(
-            self.default_db,
-            [_PASSING_CARD],
-            runs=_PASSING_RUNS,
-            comments=_PASSING_COMMENTS,
+        _db(self.default_db, [_PASSING_CARD], runs=_PASSING_RUNS, comments=_PASSING_COMMENTS)
+
+
+class Sha5777DefaultBoardGate(_GateHarness):
+    @classmethod
+    def setUpClass(cls):
+        cls._gate_tmp = tempfile.TemporaryDirectory()
+        env_gate = os.environ.get("RI_MODULE_PATH")
+        cls.gate_path = (
+            Path(env_gate)
+            if env_gate
+            else build_patched_gate(Path(cls._gate_tmp.name) / "gate")
         )
+        super().setUpClass()
+
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        cls._gate_tmp.cleanup()
 
     # DONE-MEANS 1: a card on the DEFAULT board reaches a decision (here, PASS) -- it is no
     # longer refused for where it lives.
@@ -176,12 +195,7 @@ class Sha5777DefaultBoardGate(unittest.TestCase):
     # DONE-MEANS 1 (second half): the same call against a scratch db that is NOT on the
     # allowlist still refuses -- the fix opened the default board, not the filesystem.
     def test_scratch_db_outside_the_allowlist_still_refuses(self):
-        _db(
-            self.scratch_db,
-            [_PASSING_CARD],
-            runs=_PASSING_RUNS,
-            comments=_PASSING_COMMENTS,
-        )
+        _db(self.scratch_db, [_PASSING_CARD], runs=_PASSING_RUNS, comments=_PASSING_COMMENTS)
         with self._serve({"sess-rev": {("grok-4.7", "xai-oauth")}}):
             rc, msg = self.ri.merge_check("t_root")
         self.assertEqual(rc, 15, msg)
@@ -207,8 +221,8 @@ class Sha5777DefaultBoardGate(unittest.TestCase):
         self.assertIn("resolves on no live local board db", msg)
         self.assertIn("GATE_BOARD_ALLOWLIST", msg)
 
-    # DONE-MEANS 4: no env var can add a board. RI_BOARD_DBS and HERMES_KANBAN_DB are the
-    # two env routes the script itself names, and both are ignored while the gate decides.
+    # DONE-MEANS 4: no env var can add a board.  Both env routes the script names are ignored
+    # while the gate decides.
     def test_env_vars_cannot_add_a_board(self):
         _db(self.scratch_db, [_PASSING_CARD], runs=_PASSING_RUNS, comments=_PASSING_COMMENTS)
         with mock.patch.dict(
@@ -246,6 +260,42 @@ class Sha5777DefaultBoardGate(unittest.TestCase):
         finally:
             setattr(self.ri, "_GATE_MODE", prior)
         self.assertEqual(self.ri.card_board_on_disk("t_root")[0], "growth")
+
+    # AR finding 2: the sentence that said a root-db card can never receive a verdict is no
+    # longer true once the default board is allowlisted, so it must not survive the change.
+    def test_the_stale_root_db_comment_is_gone(self):
+        source = self.gate_path.read_text()
+        self.assertNotIn("A root-DB card can never receive a verdict", source)
+        self.assertNotIn("which is not a\n# board directory at all", source)
+        self.assertIn("SHA-5777 adds the default board", source)
+
+
+class Sha5777PreFixIsRed(_GateHarness):
+    """The unpatched r8 gate still refuses the default board -- the receipt the fix is for."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._gate_tmp = tempfile.TemporaryDirectory()
+        bare = Path(cls._gate_tmp.name) / "gate"
+        bare.mkdir(parents=True)
+        gate = bare / "review_independence.py"
+        gate.write_bytes(FIXTURE.read_bytes())
+        for sibling in ("family_guard.py", "fleet_family.py", "remote_build_ledger.py"):
+            (bare / sibling).write_bytes((PKG / sibling).read_bytes())
+        cls.gate_path = gate
+        super().setUpClass()
+
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        cls._gate_tmp.cleanup()
+
+    def test_pre_fix_default_board_card_is_refused_rc15(self):
+        self._default_board_pass_card()
+        with self._serve({"sess-rev": {("grok-4.7", "xai-oauth")}}):
+            rc, msg = self.ri.merge_check("t_root")
+        self.assertEqual(rc, 15, msg)
+        self.assertIn("not on an allowlisted board", msg)
 
 
 if __name__ == "__main__":

@@ -1409,21 +1409,9 @@ def _bound_parents(card: dict) -> tuple[list[str], list[str]]:
 # in-process; there is deliberately no environment route to it.
 ORCHESTRATOR_PROFILES = frozenset({"default", "scooby", "dashboard"})
 GATE_BOARD_ALLOWLIST: tuple[tuple[str, str], ...] = (
-    # SHA-5777: the DEFAULT board is the home-root db, not a board directory. Hermes splits
-    # the two layouts itself -- "default board at <home>/kanban.db and named boards at
-    # <home>/kanban/boards/<slug>/kanban.db" (hermes_cli/kanban_db_workspace.py:121) -- and
-    # the dispatcher puts almost every card on the default board. It was missing from this
-    # constant, so a card that lived there resolved to no board at all and `--merge-check`
-    # answered rc 15 (`not on an allowlisted board`) on EVERY call, for a bookkeeping
-    # reason, never on evidence: measured on scooby 2026-12-02 twice in one hour
-    # (t_9f97aa4c, t_ef2244d1) and on pi 2026-12-04 (root-db card t_0fd4ed7f). Naming the
-    # default board here is the smaller of the two remedies the card allowed; re-homing the
-    # card is the other and needs no code. Adding a board is STILL a code change plus a
-    # reseal -- this entry is a constant, not a discovery.
-    ("default", str(Path.home() / ".hermes" / "kanban.db")),
     ("bank-readiness", str(Path.home() / ".hermes" / "kanban" / "boards" / "bank-readiness" / "kanban.db")),
 )
-# Report-only: directories counted for the legacy "(non-allowlisted board ...)" refusal tail.
+# Report-only: directories counted for the "(non-allowlisted board ...)" refusal tail.
 _BOARD_SCAN_ROOT = Path.home() / ".hermes" / "kanban" / "boards"
 # True only while merge_check() runs. The verdict-recording plugin and the claim warning call
 # load_card() for the worker's own board (HERMES_KANBAN_DB, any board) and keep that behaviour;
@@ -1463,56 +1451,6 @@ def non_allowlisted_slugs() -> list[str]:
     except OSError:
         return []
     return [s for s in slugs if os.path.realpath(_BOARD_SCAN_ROOT / s / "kanban.db") not in verified]
-
-
-def gate_board_slugs() -> list[str]:
-    """Slug of every allowlisted board that exists, in allowlist order (report only)."""
-    return [e["slug"] for e in gate_allowlist()[1]]
-
-
-def card_board_on_disk(task_id: str) -> tuple[str, Path] | None:
-    """Read-only: (board label, db) of the live db that holds this card, or None.
-
-    REPORT ONLY, and reached only AFTER `merge_check()` has already decided to refuse. It
-    names the board in the rc-15 sentence; it never adds a board to what the gate opens.
-    `load_card()` is untouched, so F8 is unchanged: a card that resolves nowhere else is
-    still refused, and the decision is still made from GATE_BOARD_ALLOWLIST alone.
-    """
-    for label, db in builder_lookup_dbs():
-        try:
-            if _load_card_in(db, task_id) is not None:
-                # The home-root db IS the default board (hermes_cli/kanban_db_workspace.py),
-                # so it is named the way a human sees it on the board, not as "root".
-                return ("default" if label == "root" else label), db
-        except (sqlite3.Error, OSError):
-            continue
-    return None
-
-
-def not_on_allowlisted_board(task_id: str) -> str:
-    """The rc-15 sentence: the board this card lives on, and the remedy that opens it.
-
-    One sentence a human can act on. The remedy is the documented one -- re-home the AR
-    card onto an allowlisted board -- with the code-constant escape hatch named for the
-    operator (adding a board is a code change plus a reseal, never an env var or a file).
-    """
-    allowed = gate_board_slugs()
-    remedy = (
-        "re-home the AR card onto the allowlisted board '%s', or add its board to "
-        "GATE_BOARD_ALLOWLIST in review_independence.py (a code change plus a reseal, which "
-        "is an operator action)" % (allowed[0] if allowed else "<allowlisted board>")
-    )
-    found = card_board_on_disk(task_id)
-    if found is None:
-        return (
-            f"REFUSED: card {task_id} is not on an allowlisted gate board -- it resolves on no "
-            f"live local board db, so nothing names it; {remedy}."
-        )
-    label, db = found
-    return (
-        f"REFUSED: card {task_id} is not on an allowlisted gate board -- it lives on board "
-        f"'{label}' ({db}); {remedy}."
-    )
 
 
 def board_dbs() -> list[Path]:
@@ -4051,9 +3989,11 @@ def _merge_check(card_id: str) -> tuple[int, str]:
             return EXIT_CANNOT_LOAD, "REFUSED: gate card allowlist missing or unsealed"
         card = load_card(card_id)
         if card is None:
-            # SHA-5777: the refusal names the board this card actually lives on and the
-            # remedy that opens it, instead of a parenthetical list of every slug on disk.
-            return EXIT_CANNOT_LOAD, not_on_allowlisted_board(card_id)
+            names = non_allowlisted_slugs()
+            tail = f" (non-allowlisted board {', '.join(names)})" if names else ""
+            return EXIT_CANNOT_LOAD, (
+                f"REFUSED: cannot load card {card_id}: not on an allowlisted board{tail}"
+            )
         # Whether the card's own recorded VERDICT is what opened the gate. An
         # AR-shaped title opens it by itself and never consults a verdict; a
         # non-AR-shaped card is a review only because it carries one.
