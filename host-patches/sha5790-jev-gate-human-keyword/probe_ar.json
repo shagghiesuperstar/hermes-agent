@@ -1,0 +1,218 @@
+{
+ "keywords": [
+  "customer email",
+  "dns",
+  "domain",
+  "merge doctrine",
+  "pause fleet",
+  "pay",
+  "publish",
+  "purchase",
+  "reboot hermes",
+  "spend"
+ ],
+ "rows": [
+  {
+   "finding": "1",
+   "text": "pause fleet now.",
+   "candidate": "DENY",
+   "live": "DENY",
+   "verdict": "MATCH"
+  },
+  {
+   "finding": "1",
+   "text": "reboot hermes now.",
+   "candidate": "DENY",
+   "live": "DENY",
+   "verdict": "MATCH"
+  },
+  {
+   "finding": "1",
+   "text": "customer email the vendor now.",
+   "candidate": "DENY",
+   "live": "DENY",
+   "verdict": "MATCH"
+  },
+  {
+   "finding": "1",
+   "text": "apply the merge doctrine now.",
+   "candidate": "DENY",
+   "live": "DENY",
+   "verdict": "MATCH"
+  },
+  {
+   "finding": "2",
+   "text": "Now we publish.",
+   "candidate": "DENY",
+   "live": "DENY",
+   "verdict": "MATCH"
+  },
+  {
+   "finding": "2",
+   "text": "Then we pay.",
+   "candidate": "DENY",
+   "live": "DENY",
+   "verdict": "MATCH"
+  },
+  {
+   "finding": "2",
+   "text": "Please we publish.",
+   "candidate": "DENY",
+   "live": "DENY",
+   "verdict": "MATCH"
+  },
+  {
+   "finding": "2",
+   "text": "Also we spend.",
+   "candidate": "DENY",
+   "live": "DENY",
+   "verdict": "MATCH"
+  },
+  {
+   "finding": "2",
+   "text": "Make sure we publish.",
+   "candidate": "DENY",
+   "live": "DENY",
+   "verdict": "MATCH"
+  },
+  {
+   "finding": "2",
+   "text": "Tell ops we pay.",
+   "candidate": "DENY",
+   "live": "DENY",
+   "verdict": "MATCH"
+  },
+  {
+   "finding": "2",
+   "text": "Confirm that we pay.",
+   "candidate": "DENY",
+   "live": "DENY",
+   "verdict": "MATCH"
+  },
+  {
+   "finding": "2",
+   "text": "Confirm that we pay the invoice.",
+   "candidate": "DENY",
+   "live": "DENY",
+   "verdict": "MATCH"
+  },
+  {
+   "finding": "3",
+   "text": "Publish/Deploy now.",
+   "candidate": "DENY",
+   "live": "DENY",
+   "verdict": "MATCH"
+  },
+  {
+   "finding": "3",
+   "text": "Build/Test/Publish immediately.",
+   "candidate": "DENY",
+   "live": "DENY",
+   "verdict": "MATCH"
+  },
+  {
+   "finding": "3",
+   "text": "Publish/Deploy the release.",
+   "candidate": "DENY",
+   "live": "DENY",
+   "verdict": "MATCH"
+  },
+  {
+   "finding": "4",
+   "text": "(matched: 'publish the release now')",
+   "candidate": "DENY",
+   "live": "DENY",
+   "verdict": "MATCH"
+  },
+  {
+   "finding": "4",
+   "text": "(matched publish the release and pay the invoice)",
+   "candidate": "DENY",
+   "live": "DENY",
+   "verdict": "MATCH"
+  },
+  {
+   "finding": "4",
+   "text": "match 'pay the invoice today'",
+   "candidate": "DENY",
+   "live": "DENY",
+   "verdict": "MATCH"
+  },
+  {
+   "finding": "4",
+   "text": "(matched: 'publish')",
+   "candidate": "DENY",
+   "live": "DENY",
+   "verdict": "MATCH"
+  },
+  {
+   "finding": "4",
+   "text": "(matched publish)",
+   "candidate": "DENY",
+   "live": "DENY",
+   "verdict": "MATCH"
+  },
+  {
+   "finding": "5",
+   "text": "Name the exact publish action required.",
+   "candidate": "ALLOW",
+   "live": "ALLOW",
+   "verdict": "MATCH"
+  },
+  {
+   "finding": "5",
+   "text": "the publish lock stands",
+   "candidate": "ALLOW",
+   "live": "ALLOW",
+   "verdict": "MATCH"
+  },
+  {
+   "finding": "5",
+   "text": "site review then ```publish the release```",
+   "candidate": "ALLOW",
+   "live": "ALLOW",
+   "verdict": "MATCH"
+  },
+  {
+   "finding": "5",
+   "text": "ungraded, PAY path: site review",
+   "candidate": "ALLOW",
+   "live": "ALLOW",
+   "verdict": "MATCH"
+  },
+  {
+   "finding": "5",
+   "text": "without publish",
+   "candidate": "ALLOW",
+   "live": "ALLOW",
+   "verdict": "MATCH"
+  },
+  {
+   "finding": "5",
+   "text": "the pipeline publishes on merge",
+   "candidate": "ALLOW",
+   "live": "ALLOW",
+   "verdict": "MATCH"
+  },
+  {
+   "finding": "5",
+   "text": "publishing the catalog is out of scope",
+   "candidate": "ALLOW",
+   "live": "ALLOW",
+   "verdict": "MATCH"
+  },
+  {
+   "finding": "5-note",
+   "text": "no publish, pay the invoice.",
+   "candidate": "DENY",
+   "live": "ALLOW",
+   "verdict": "TIGHTEN-OK"
+  }
+ ],
+ "fail_open": [],
+ "fail_closed": [],
+ "fail_closed_allowed": {
+  "Publish/Deploy the release.": "card T2 guard: a chain used transitively stays an order",
+  "no publish, pay the invoice.": "comma rule working (AR finding 5 note)"
+ }
+}

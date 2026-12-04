@@ -1,0 +1,73 @@
+{
+  "files": [
+    {
+      "file": "issue_texts.json",
+      "bytes": 13852,
+      "sha256": "886b433efc8ce2a653c484a89cb754ea1a5c4435a9d5846bda52d71bac198f69",
+      "json_top_level_type": "dict",
+      "json_top_level_keys": [
+        "SHA-5790",
+        "SHA-5753",
+        "SHA-5770",
+        "SHA-5704"
+      ],
+      "n_top_level_entries": 4,
+      "n_strings_total": 20,
+      "n_body_like_strings": 4,
+      "n_credential_hits": 0,
+      "credential_hits": [],
+      "n_absolute_path_hits": 0,
+      "absolute_path_hits_by_detector": [],
+      "absolute_path_hit_count": 0
+    },
+    {
+      "file": "issue_comments.json",
+      "bytes": 3388,
+      "sha256": "7c962dc654d615db84e560a22a43e4fc9219aaf614ab621bf78a82685a842c5a",
+      "json_top_level_type": "dict",
+      "json_top_level_keys": [
+        "SHA-5704"
+      ],
+      "n_top_level_entries": 1,
+      "n_strings_total": 8,
+      "n_body_like_strings": 4,
+      "n_credential_hits": 0,
+      "credential_hits": [],
+      "n_absolute_path_hits": 0,
+      "absolute_path_hits_by_detector": [],
+      "absolute_path_hit_count": 0
+    }
+  ],
+  "repo_scan": {
+    "files_scanned": 32,
+    "per_file": [
+      {
+        "file": "AR_RESPONSE.md",
+        "credential_hits": 0,
+        "abs_path_hits": 12
+      },
+      {
+        "file": "REPORT.md",
+        "credential_hits": 0,
+        "abs_path_hits": 12
+      },
+      {
+        "file": "__pycache__/jev_gate_sha5790_relax.cpython-313.pyc",
+        "credential_hits": 0,
+        "abs_path_hits": 3
+      },
+      {
+        "file": "__pycache__/live_reference.cpython-313.pyc",
+        "credential_hits": 0,
+        "abs_path_hits": 3
+      },
+      {
+        "file": "patch/__pycache__/apply_sha5790.cpython-313.pyc",
+        "credential_hits": 0,
+        "abs_path_hits": 3
+      }
+    ],
+    "total_credential_hits": 0,
+    "total_abs_path_hits": 33
+  }
+}

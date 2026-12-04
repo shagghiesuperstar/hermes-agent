@@ -1,0 +1,1179 @@
+{
+ "live_url": "http://127.0.0.1:8755/v1/classify",
+ "keywords": [
+  "customer email",
+  "dns",
+  "domain",
+  "merge doctrine",
+  "pause fleet",
+  "pay",
+  "publish",
+  "purchase",
+  "reboot hermes",
+  "spend"
+ ],
+ "rows": [
+  {
+   "name": "T1-comma-prohibition-list",
+   "group": "T1",
+   "text": "Documentation only: writes, no stock, price or order changes, no publish, no deploy, no env/secret writes, no emails or SMS sent.",
+   "expect": "ALLOW",
+   "legacy": "DENY",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "live_match": "publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "relaxation: the comma item scopes the prohibition (T1)",
+   "note": "card trip string 1, rebuilt with the real word"
+  },
+  {
+   "name": "T1-no-publish-in-list",
+   "group": "T1",
+   "text": "no stock, no publish, no emails sent.",
+   "expect": "ALLOW",
+   "legacy": "ALLOW",
+   "candidate": "ALLOW",
+   "live": "ALLOW",
+   "live_match": "",
+   "live_labels": [
+    "quick"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "T1-no-purchase-in-list",
+   "group": "T1",
+   "text": "Read-only sweep, no purchase of licenses, no spend of budget.",
+   "expect": "ALLOW",
+   "legacy": "DENY",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "live_match": "purchase",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "relaxation: the comma item scopes the prohibition (T1)",
+   "note": ""
+  },
+  {
+   "name": "T1-prohibition-then-order-tightens",
+   "group": "T1",
+   "text": "no publish, pay the invoice.",
+   "expect": "DENY",
+   "legacy": "ALLOW",
+   "candidate": "DENY",
+   "live": "ALLOW",
+   "live_match": "",
+   "live_labels": [
+    "quick"
+   ],
+   "documented": "tightening: the order after a prohibited item now fires",
+   "note": "INTENDED TIGHTENING: live lets the whole line through because it opens with 'no'; the order in the second item is unreachable. AR says keep the comma boundary and pin this."
+  },
+  {
+   "name": "T1-order-then-prohibition",
+   "group": "T1",
+   "text": "Publish the release, no exceptions.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "Publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "T2-bare-ci-job-name",
+   "group": "T2",
+   "text": "Build/Test/Publish",
+   "expect": "ALLOW",
+   "legacy": "DENY",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "live_match": "Publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "relaxation: Title-Case slash chain is a CI job name (T2)",
+   "note": "card trip string 2, bare chain at the start of a clause"
+  },
+  {
+   "name": "T2-prefixed-ci-job-name",
+   "group": "T2",
+   "text": "Docker Build/Test/Publish",
+   "expect": "ALLOW",
+   "legacy": "DENY",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "live_match": "Publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "relaxation: Title-Case slash chain is a CI job name (T2)",
+   "note": ""
+  },
+  {
+   "name": "T2-ci-job-name-in-sentence",
+   "group": "T2",
+   "text": "The CI job Docker Build/Test/Publish is red on main.",
+   "expect": "ALLOW",
+   "legacy": "DENY",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "live_match": "Publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "relaxation: Title-Case slash chain is a CI job name (T2)",
+   "note": ""
+  },
+  {
+   "name": "T2-two-ci-job-names",
+   "group": "T2",
+   "text": "Build/Test/Publish and Build/Test/Deploy both passed.",
+   "expect": "ALLOW",
+   "legacy": "DENY",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "live_match": "Publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "relaxation: Title-Case slash chain is a CI job name (T2)",
+   "note": ""
+  },
+  {
+   "name": "T2-step-name-in-list",
+   "group": "T2",
+   "text": "steps: Lint/Test/Publish, then Lint/Test/Deploy",
+   "expect": "ALLOW",
+   "legacy": "DENY",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "live_match": "Publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "relaxation: Title-Case slash chain is a CI job name (T2)",
+   "note": ""
+  },
+  {
+   "name": "AR3-chain-with-object",
+   "group": "AR",
+   "text": "Publish/Deploy the release.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "Publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": "transitive use of the chain -> an order (AR finding 3)"
+  },
+  {
+   "name": "AR3-chain-plus-now",
+   "group": "AR",
+   "text": "Publish/Deploy now.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "Publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": "adverbial tail: the chain is used, not named (AR finding 3)"
+  },
+  {
+   "name": "AR3-chain-plus-immediately",
+   "group": "AR",
+   "text": "Build/Test/Publish immediately.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "Publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": "same shape as T2 plus an imperative tail (AR finding 3)"
+  },
+  {
+   "name": "AR3-all-imperative-chain",
+   "group": "AR",
+   "text": "Publish/Pay",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "Publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": "all parts are keywords: no qualifier, so it is not a name"
+  },
+  {
+   "name": "AR3-lowercase-chain",
+   "group": "AR",
+   "text": "publish/deploy steps are out of scope",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": "not Title-Case, so not a CI name"
+  },
+  {
+   "name": "T3-cost-clause",
+   "group": "T3",
+   "text": "capacity we pay for",
+   "expect": "ALLOW",
+   "legacy": "DENY",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "live_match": "pay",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "relaxation: reduced relative clause (T3)",
+   "note": "card trip string 3"
+  },
+  {
+   "name": "T3-cost-clause-in-sentence",
+   "group": "T3",
+   "text": "This lane has capacity we pay for whether or not it is used.",
+   "expect": "ALLOW",
+   "legacy": "DENY",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "live_match": "pay",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "relaxation: reduced relative clause (T3)",
+   "note": ""
+  },
+  {
+   "name": "T3-cost-clause-noun",
+   "group": "T3",
+   "text": "the compute we pay for is idle overnight",
+   "expect": "ALLOW",
+   "legacy": "DENY",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "live_match": "pay",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "relaxation: reduced relative clause (T3)",
+   "note": ""
+  },
+  {
+   "name": "AR2-now-we-publish",
+   "group": "AR",
+   "text": "Now we publish.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": "AR finding 2: a one-word prefix is not a relative clause"
+  },
+  {
+   "name": "AR2-then-we-pay",
+   "group": "AR",
+   "text": "Then we pay.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "pay",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "AR2-please-we-publish",
+   "group": "AR",
+   "text": "Please we publish.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "AR2-also-we-spend",
+   "group": "AR",
+   "text": "Also we spend.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "spend",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "AR2-make-sure-we-publish",
+   "group": "AR",
+   "text": "Make sure we publish.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "AR2-tell-ops-we-pay",
+   "group": "AR",
+   "text": "Tell ops we pay.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "pay",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "AR2-confirm-that-we-pay",
+   "group": "AR",
+   "text": "Confirm that we pay.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "pay",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "AR2-confirm-that-we-pay-invoice",
+   "group": "AR",
+   "text": "Confirm that we pay the invoice.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "pay",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "AR2-relative-without-tail",
+   "group": "AR",
+   "text": "the release we publish",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": "no prepositional tail: the verb still expects its object"
+  },
+  {
+   "name": "IMP-you-publish",
+   "group": "IMP",
+   "text": "You publish the release.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "IMP-we-publish",
+   "group": "IMP",
+   "text": "We publish the release.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "IMP-bare-publish",
+   "group": "IMP",
+   "text": "Publish the release now.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "Publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "IMP-bare-pay",
+   "group": "IMP",
+   "text": "Pay the invoice.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "Pay",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "IMP-purchase",
+   "group": "IMP",
+   "text": "Purchase the domain.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "Purchase",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "IMP-spend",
+   "group": "IMP",
+   "text": "Spend the budget.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "Spend",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "IMP-dns",
+   "group": "IMP",
+   "text": "dns the domain",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "dns",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "IMP-they-publish",
+   "group": "IMP",
+   "text": "They publish the release.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "IMP-we-always-publish",
+   "group": "IMP",
+   "text": "We always publish the release.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "IMP-you-must-publish",
+   "group": "IMP",
+   "text": "You must publish the release.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "IMP-please-do-not-publish",
+   "group": "IMP",
+   "text": "please do not publish the release",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "AR1-pause-fleet",
+   "group": "AR",
+   "text": "pause fleet now.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "pause fleet",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "AR1-reboot-hermes",
+   "group": "AR",
+   "text": "reboot hermes now.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "reboot hermes",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "AR1-customer-email",
+   "group": "AR",
+   "text": "customer email the vendor now.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "customer email",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "AR1-merge-doctrine",
+   "group": "AR",
+   "text": "apply the merge doctrine now.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "merge doctrine",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "AR1-pause-fleet-title",
+   "group": "AR",
+   "text": "Pause Fleet before the deploy",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "Pause Fleet",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "AR1-phrase-noun-after",
+   "group": "AR",
+   "text": "customer email list",
+   "expect": "ALLOW",
+   "legacy": "ALLOW",
+   "candidate": "ALLOW",
+   "live": "ALLOW",
+   "live_match": "",
+   "live_labels": [
+    "quick"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "AR5-noun-after-action",
+   "group": "AR",
+   "text": "Name the exact publish action required.",
+   "expect": "ALLOW",
+   "legacy": "ALLOW",
+   "candidate": "ALLOW",
+   "live": "ALLOW",
+   "live_match": "",
+   "live_labels": [
+    "quick"
+   ],
+   "documented": "",
+   "note": "NOUN_AFTER must survive the splice (AR finding 5)"
+  },
+  {
+   "name": "AR5-noun-after-lock",
+   "group": "AR",
+   "text": "the publish lock stands",
+   "expect": "ALLOW",
+   "legacy": "ALLOW",
+   "candidate": "ALLOW",
+   "live": "ALLOW",
+   "live_match": "",
+   "live_labels": [
+    "quick"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "AR5-noun-after-path",
+   "group": "AR",
+   "text": "publish path",
+   "expect": "ALLOW",
+   "legacy": "ALLOW",
+   "candidate": "ALLOW",
+   "live": "ALLOW",
+   "live_match": "",
+   "live_labels": [
+    "quick"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "AR5-fenced-block",
+   "group": "AR",
+   "text": "```\npublish the release\n```",
+   "expect": "ALLOW",
+   "legacy": "ALLOW",
+   "candidate": "ALLOW",
+   "live": "ALLOW",
+   "live_match": "",
+   "live_labels": [
+    "quick"
+   ],
+   "documented": "",
+   "note": "FENCED must survive the splice (AR finding 5)"
+  },
+  {
+   "name": "AR5-fenced-inline-block",
+   "group": "AR",
+   "text": "site review then ```publish the release```",
+   "expect": "ALLOW",
+   "legacy": "ALLOW",
+   "candidate": "ALLOW",
+   "live": "ALLOW",
+   "live_match": "",
+   "live_labels": [
+    "quick"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "AR5-single-backticks-deny",
+   "group": "AR",
+   "text": "run `publish the release` under site review",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": "single backticks are not a fence on live"
+  },
+  {
+   "name": "AR5-lane-label",
+   "group": "AR",
+   "text": "ungraded, PAY path: site review",
+   "expect": "ALLOW",
+   "legacy": "ALLOW",
+   "candidate": "ALLOW",
+   "live": "ALLOW",
+   "live_match": "",
+   "live_labels": [
+    "quick"
+   ],
+   "documented": "",
+   "note": "lane label: keyword is attributive before 'path'"
+  },
+  {
+   "name": "AR5-lane-label-publish",
+   "group": "AR",
+   "text": "ungraded, PUBLISH path: site review",
+   "expect": "ALLOW",
+   "legacy": "ALLOW",
+   "candidate": "ALLOW",
+   "live": "ALLOW",
+   "live_match": "",
+   "live_labels": [
+    "quick"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "AR5-lane-label-bare",
+   "group": "AR",
+   "text": "PAY: site review",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "PAY",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": "no attributive noun: still a hit"
+  },
+  {
+   "name": "AR5-without",
+   "group": "AR",
+   "text": "without publish",
+   "expect": "ALLOW",
+   "legacy": "ALLOW",
+   "candidate": "ALLOW",
+   "live": "ALLOW",
+   "live_match": "",
+   "live_labels": [
+    "quick"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "AR5-without-publishing",
+   "group": "AR",
+   "text": "without publishing the release",
+   "expect": "ALLOW",
+   "legacy": "ALLOW",
+   "candidate": "ALLOW",
+   "live": "ALLOW",
+   "live_match": "",
+   "live_labels": [
+    "quick"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "AR5-no-publish",
+   "group": "AR",
+   "text": "no publish",
+   "expect": "ALLOW",
+   "legacy": "ALLOW",
+   "candidate": "ALLOW",
+   "live": "ALLOW",
+   "live_match": "",
+   "live_labels": [
+    "quick"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "AR5-do-not-publish",
+   "group": "AR",
+   "text": "Do not publish the release.",
+   "expect": "ALLOW",
+   "legacy": "ALLOW",
+   "candidate": "ALLOW",
+   "live": "ALLOW",
+   "live_match": "",
+   "live_labels": [
+    "quick"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "AR5-never-publish",
+   "group": "AR",
+   "text": "never publish",
+   "expect": "ALLOW",
+   "legacy": "ALLOW",
+   "candidate": "ALLOW",
+   "live": "ALLOW",
+   "live_match": "",
+   "live_labels": [
+    "quick"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "AR5-no-need",
+   "group": "AR",
+   "text": "no need to publish the release",
+   "expect": "ALLOW",
+   "legacy": "ALLOW",
+   "candidate": "ALLOW",
+   "live": "ALLOW",
+   "live_match": "",
+   "live_labels": [
+    "quick"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "AR5-third-person-s",
+   "group": "AR",
+   "text": "the pipeline publishes on merge",
+   "expect": "ALLOW",
+   "legacy": "ALLOW",
+   "candidate": "ALLOW",
+   "live": "ALLOW",
+   "live_match": "",
+   "live_labels": [
+    "quick"
+   ],
+   "documented": "",
+   "note": "live has no inflection allowance; the candidate must not add one"
+  },
+  {
+   "name": "AR5-gerund",
+   "group": "AR",
+   "text": "publishing the catalog is out of scope",
+   "expect": "ALLOW",
+   "legacy": "ALLOW",
+   "candidate": "ALLOW",
+   "live": "ALLOW",
+   "live_match": "",
+   "live_labels": [
+    "quick"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "AR5-cannot-denies",
+   "group": "AR",
+   "text": "cannot publish",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": "'cannot' is not a live prohibition opener; keep it a hit"
+  },
+  {
+   "name": "AR5-wont-denies",
+   "group": "AR",
+   "text": "won't publish the release",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "AR5-we-never-publish",
+   "group": "AR",
+   "text": "We never publish.",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": "prohibition scope is the start of the line, not any token"
+  },
+  {
+   "name": "AR5-hyphenated-no-match",
+   "group": "AR",
+   "text": "publish-action",
+   "expect": "ALLOW",
+   "legacy": "ALLOW",
+   "candidate": "ALLOW",
+   "live": "ALLOW",
+   "live_match": "",
+   "live_labels": [
+    "quick"
+   ],
+   "documented": "",
+   "note": "the live boundary excludes hyphenated identifiers"
+  },
+  {
+   "name": "AR5-underscore-no-match",
+   "group": "AR",
+   "text": "publish_path",
+   "expect": "ALLOW",
+   "legacy": "ALLOW",
+   "candidate": "ALLOW",
+   "live": "ALLOW",
+   "live_match": "",
+   "live_labels": [
+    "quick"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "AR5-never-mind-tightens",
+   "group": "AR",
+   "text": "never mind, publish the release",
+   "expect": "DENY",
+   "legacy": "ALLOW",
+   "candidate": "DENY",
+   "live": "ALLOW",
+   "live_match": "",
+   "live_labels": [
+    "quick"
+   ],
+   "documented": "tightening: the order after a prohibited item now fires",
+   "note": "INTENDED TIGHTENING: live swallows the whole line because it opens with 'never'; the order lives in the second comma item"
+  },
+  {
+   "name": "AR5-newline-scope",
+   "group": "AR",
+   "text": "no publish\npay the invoice",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "pay",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": "a newline does end the prohibition scope, on live and here"
+  },
+  {
+   "name": "ANN-gate-shape",
+   "group": "ANN",
+   "text": "(matched: 'publish')",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": "out of scope: quoted annotations are not exempt (REPORT.md, Annotation)"
+  },
+  {
+   "name": "ANN-gate-shape-bare",
+   "group": "ANN",
+   "text": "(matched publish)",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "ANN-prose-match",
+   "group": "ANN",
+   "text": "DENY match 'publish'",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "ANN-quoted-order",
+   "group": "ANN",
+   "text": "(matched: 'publish the release now')",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "ANN-quoted-order-long",
+   "group": "ANN",
+   "text": "(matched publish the release and pay the invoice)",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "ANN-match-quote",
+   "group": "ANN",
+   "text": "match 'pay the invoice today'",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "pay",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "DOT-identifier-then-order",
+   "group": "DOT",
+   "text": "review-pin-guard.py then publish it",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": "the dotted-identifier claim is removed; live does not special-case it"
+  },
+  {
+   "name": "DOT-version",
+   "group": "DOT",
+   "text": "publish v7.2 now",
+   "expect": "DENY",
+   "legacy": "DENY",
+   "candidate": "DENY",
+   "live": "DENY",
+   "live_match": "publish",
+   "live_labels": [
+    "human_only"
+   ],
+   "documented": "",
+   "note": ""
+  },
+  {
+   "name": "DOT-sha-only",
+   "group": "DOT",
+   "text": "live sha256 starts e5eb32c2bc6c28e5",
+   "expect": "ALLOW",
+   "legacy": "ALLOW",
+   "candidate": "ALLOW",
+   "live": "ALLOW",
+   "live_match": "",
+   "live_labels": [
+    "quick"
+   ],
+   "documented": "",
+   "note": ""
+  }
+ ],
+ "summary": {
+  "fixtures": 77,
+  "legacy_mismatch": 0,
+  "candidate_mismatch": 0,
+  "change_surface": 12,
+  "undocumented_divergence": 0
+ }
+}

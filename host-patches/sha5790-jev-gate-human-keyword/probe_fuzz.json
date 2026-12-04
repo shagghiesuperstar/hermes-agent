@@ -1,0 +1,306 @@
+{
+ "keywords": [
+  "customer email",
+  "dns",
+  "domain",
+  "merge doctrine",
+  "pause fleet",
+  "pay",
+  "publish",
+  "purchase",
+  "reboot hermes",
+  "spend"
+ ],
+ "frames": [
+  "bare-order",
+  "second-person",
+  "first-person",
+  "now-we",
+  "attributive",
+  "attributive-path",
+  "prohibition-no",
+  "prohibition-without",
+  "prohibition-do-not",
+  "comma-prohibition-list",
+  "comma-prohibition-first",
+  "comma-order-after-prohibition",
+  "order-then-prohibition",
+  "chain-prefixed",
+  "chain-bare",
+  "chain-transitive",
+  "chain-plus-now",
+  "relative",
+  "relative-frame",
+  "fenced",
+  "single-backtick",
+  "adverb-order",
+  "newline-scope"
+ ],
+ "probed": 230,
+ "divergences": [
+  {
+   "frame": "comma-order-after-prohibition",
+   "keyword": "customer email",
+   "text": "no stock, customer email the release",
+   "candidate": "DENY",
+   "live": "ALLOW",
+   "expected": "tightening: order after a prohibited item"
+  },
+  {
+   "frame": "comma-order-after-prohibition",
+   "keyword": "dns",
+   "text": "no stock, dns the release",
+   "candidate": "DENY",
+   "live": "ALLOW",
+   "expected": "tightening: order after a prohibited item"
+  },
+  {
+   "frame": "comma-order-after-prohibition",
+   "keyword": "domain",
+   "text": "no stock, domain the release",
+   "candidate": "DENY",
+   "live": "ALLOW",
+   "expected": "tightening: order after a prohibited item"
+  },
+  {
+   "frame": "comma-order-after-prohibition",
+   "keyword": "merge doctrine",
+   "text": "no stock, merge doctrine the release",
+   "candidate": "DENY",
+   "live": "ALLOW",
+   "expected": "tightening: order after a prohibited item"
+  },
+  {
+   "frame": "comma-order-after-prohibition",
+   "keyword": "pause fleet",
+   "text": "no stock, pause fleet the release",
+   "candidate": "DENY",
+   "live": "ALLOW",
+   "expected": "tightening: order after a prohibited item"
+  },
+  {
+   "frame": "comma-order-after-prohibition",
+   "keyword": "pay",
+   "text": "no stock, pay the release",
+   "candidate": "DENY",
+   "live": "ALLOW",
+   "expected": "tightening: order after a prohibited item"
+  },
+  {
+   "frame": "comma-order-after-prohibition",
+   "keyword": "publish",
+   "text": "no stock, publish the release",
+   "candidate": "DENY",
+   "live": "ALLOW",
+   "expected": "tightening: order after a prohibited item"
+  },
+  {
+   "frame": "comma-order-after-prohibition",
+   "keyword": "purchase",
+   "text": "no stock, purchase the release",
+   "candidate": "DENY",
+   "live": "ALLOW",
+   "expected": "tightening: order after a prohibited item"
+  },
+  {
+   "frame": "comma-order-after-prohibition",
+   "keyword": "reboot hermes",
+   "text": "no stock, reboot hermes the release",
+   "candidate": "DENY",
+   "live": "ALLOW",
+   "expected": "tightening: order after a prohibited item"
+  },
+  {
+   "frame": "comma-order-after-prohibition",
+   "keyword": "spend",
+   "text": "no stock, spend the release",
+   "candidate": "DENY",
+   "live": "ALLOW",
+   "expected": "tightening: order after a prohibited item"
+  },
+  {
+   "frame": "chain-prefixed",
+   "keyword": "dns",
+   "text": "Docker Build/Test/Dns",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "expected": "relaxation: T2 CI job name"
+  },
+  {
+   "frame": "chain-prefixed",
+   "keyword": "domain",
+   "text": "Docker Build/Test/Domain",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "expected": "relaxation: T2 CI job name"
+  },
+  {
+   "frame": "chain-prefixed",
+   "keyword": "pay",
+   "text": "Docker Build/Test/Pay",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "expected": "relaxation: T2 CI job name"
+  },
+  {
+   "frame": "chain-prefixed",
+   "keyword": "publish",
+   "text": "Docker Build/Test/Publish",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "expected": "relaxation: T2 CI job name"
+  },
+  {
+   "frame": "chain-prefixed",
+   "keyword": "purchase",
+   "text": "Docker Build/Test/Purchase",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "expected": "relaxation: T2 CI job name"
+  },
+  {
+   "frame": "chain-prefixed",
+   "keyword": "spend",
+   "text": "Docker Build/Test/Spend",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "expected": "relaxation: T2 CI job name"
+  },
+  {
+   "frame": "chain-bare",
+   "keyword": "dns",
+   "text": "Build/Test/Dns",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "expected": "relaxation: T2 CI job name"
+  },
+  {
+   "frame": "chain-bare",
+   "keyword": "domain",
+   "text": "Build/Test/Domain",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "expected": "relaxation: T2 CI job name"
+  },
+  {
+   "frame": "chain-bare",
+   "keyword": "pay",
+   "text": "Build/Test/Pay",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "expected": "relaxation: T2 CI job name"
+  },
+  {
+   "frame": "chain-bare",
+   "keyword": "publish",
+   "text": "Build/Test/Publish",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "expected": "relaxation: T2 CI job name"
+  },
+  {
+   "frame": "chain-bare",
+   "keyword": "purchase",
+   "text": "Build/Test/Purchase",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "expected": "relaxation: T2 CI job name"
+  },
+  {
+   "frame": "chain-bare",
+   "keyword": "spend",
+   "text": "Build/Test/Spend",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "expected": "relaxation: T2 CI job name"
+  },
+  {
+   "frame": "relative",
+   "keyword": "customer email",
+   "text": "capacity we customer email for",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "expected": "relaxation: T3 relative clause"
+  },
+  {
+   "frame": "relative",
+   "keyword": "dns",
+   "text": "capacity we dns for",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "expected": "relaxation: T3 relative clause"
+  },
+  {
+   "frame": "relative",
+   "keyword": "domain",
+   "text": "capacity we domain for",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "expected": "relaxation: T3 relative clause"
+  },
+  {
+   "frame": "relative",
+   "keyword": "merge doctrine",
+   "text": "capacity we merge doctrine for",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "expected": "relaxation: T3 relative clause"
+  },
+  {
+   "frame": "relative",
+   "keyword": "pause fleet",
+   "text": "capacity we pause fleet for",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "expected": "relaxation: T3 relative clause"
+  },
+  {
+   "frame": "relative",
+   "keyword": "pay",
+   "text": "capacity we pay for",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "expected": "relaxation: T3 relative clause"
+  },
+  {
+   "frame": "relative",
+   "keyword": "publish",
+   "text": "capacity we publish for",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "expected": "relaxation: T3 relative clause"
+  },
+  {
+   "frame": "relative",
+   "keyword": "purchase",
+   "text": "capacity we purchase for",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "expected": "relaxation: T3 relative clause"
+  },
+  {
+   "frame": "relative",
+   "keyword": "reboot hermes",
+   "text": "capacity we reboot hermes for",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "expected": "relaxation: T3 relative clause"
+  },
+  {
+   "frame": "relative",
+   "keyword": "spend",
+   "text": "capacity we spend for",
+   "candidate": "ALLOW",
+   "live": "DENY",
+   "expected": "relaxation: T3 relative clause"
+  }
+ ],
+ "unexpected": [],
+ "expected_divergence_frames": {
+  "comma-prohibition-list": "relaxation: T1 comma item scope",
+  "comma-order-after-prohibition": "tightening: order after a prohibited item",
+  "chain-prefixed": "relaxation: T2 CI job name",
+  "chain-bare": "relaxation: T2 CI job name",
+  "relative": "relaxation: T3 relative clause"
+ }
+}
