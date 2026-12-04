@@ -238,16 +238,38 @@ class Sha5777DefaultBoardGate(_GateHarness):
     # DONE-MEANS 4 (the constant half): the allowlist is a code constant whose first entry is
     # the default board, and it is exactly the tuple the module ships -- no file, glob or env
     # var is consulted to build it.
-    def test_allowlist_is_the_code_constant_named_default_first(self):
+    def test_allowlist_is_the_code_constant_named_root_first(self):
         _db(self.default_db, [])
         _db(self.allowlisted_db, [])
         allowed = self.ri.GATE_BOARD_ALLOWLIST
         self.assertIsInstance(allowed, tuple)
         slugs = [item[0] for item in allowed]
-        self.assertEqual(slugs[0], "default", slugs)
+        self.assertEqual(slugs[0], "root", slugs)
         self.assertIn("bank-readiness", slugs)
         # The entries the gate actually opens under the temp HOME are exactly the constant.
         self.assertEqual(self.ri.gate_board_slugs(), slugs)
+
+    # AR finding 5: the root db and a board DIRECTORY may both be called `default`; the
+    # allowlist slug and the locator label must not collide, or the refusal tells the operator
+    # to re-home the card onto the board it is already on.
+    def test_a_board_directory_named_default_is_not_the_allowlisted_board(self):
+        board_default_db = self.boards / "default" / "kanban.db"
+        _db(board_default_db, [_PASSING_CARD], runs=_PASSING_RUNS, comments=_PASSING_COMMENTS)
+        try:
+            rc, msg = self.ri.merge_check("t_root")
+            self.assertEqual(rc, 15, msg)
+            self.assertIn("lives on board 'default'", msg)
+            self.assertIn("onto the allowlisted board 'root'", msg)
+            self.assertIn(str(self.default_db), msg)
+            # The board it is told to move to is NOT the board it is already on.
+            self.assertNotIn("onto the allowlisted board 'default'", msg)
+            self.assertEqual(
+                self.ri.card_board_on_disk("t_root"),
+                ("default", board_default_db),
+            )
+        finally:
+            if board_default_db.exists():
+                board_default_db.unlink()
 
     # The named board must be reachable WITHOUT the fix's report helper changing any
     # decision: inside the gate, load_card() still reads only the allowlist.

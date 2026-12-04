@@ -4,14 +4,15 @@ This directory carries the **host-local half** of SHA-5777. `review_independence
 file that no package imports (the dispatcher loads it by path: `RI_GATE_PATH`, else
 `~/.hermes/scripts/review_independence.py`), so the change has to travel as a host artifact.
 
-**This PR installs a forward port, not a replacement file.** The earlier head
+**This PR installs a forward port, not a replacement file.** The head before last
 (`a7650d34f40`) shipped a full 205 KB copy of the gate and told the operator to overwrite the
 sealed file with it. That copy was a different program: it lacked `builder_token_unparsed`,
 `is_standalone_review_card` and `_merge_check_core`, and its `_merge_check()` went from the fence
 check straight to `contradiction_fault` — installing it would have deleted the sealed merge-path
 stops (the rc-20 unparseable-builder-token guard and the Dec 4 standalone-review-card stop).
-The full copy is gone. `forward_port_sha5777.py` edits the sealed file **in place**, proves every
-function the input defined still exists afterwards, and writes a sha-read-back backup first.
+`forward_port_sha5777.py` edits the sealed file **in place**, proves every function and method
+the input defined still exists afterwards (AST census, not a line grep), and writes a
+sha-read-back backup first.
 
 ## The defect
 
@@ -31,7 +32,7 @@ Cause: `GATE_BOARD_ALLOWLIST` (a code constant by design — the F8 trust anchor
 **home-root db** `~/.hermes/kanban.db`. Hermes splits those two layouts itself:
 
 ```
-hermes_cli/kanban_db_workspace.py:121
+hermes_cli/kanban_db_workspace.py:128
     default board at ``<home>/kanban.db`` and named boards at
     ``<home>/kanban/boards/<slug>/kanban.db``.
 ```
@@ -46,31 +47,37 @@ intended **re-homing** of AR cards onto an allowlisted board (a missing step). T
 first: it is the smaller change, it needs no dispatch-time actor, and the re-homing step cannot
 help a card that already exists and is being merged. The sealed comment itself says the root db is
 not a board directory — that is why the entry was missing, not evidence that root must stay out.
-`board_label()` in the gate already labels that exact path `root`; the refusal prints it as
-`default`, the name a human sees on the board.
 
-## What the port changes (four anchored edits)
+The allowlist entry's slug is **`root`**, not `default`. The root db IS the default board, and
+two different dbs may legitimately be called `default` (a board *directory* named `default` is
+legal: `hermes_cli/kanban_db.py:330`). The gate's own `board_label()` already labels that path
+`root` — the provenance label a verdict records — so the allowlist uses the same name, the
+locator reuses `builder_lookup_dbs()`/`board_label()` instead of writing a second one, and the
+refusal can never tell the operator to re-home a card onto the board it is already on.
+
+## What the port changes (five anchored edits)
 
 | # | where | change |
 |---|---|---|
-| 1 | `GATE_BOARD_ALLOWLIST` | insert `("default", str(Path.home() / ".hermes" / "kanban.db"))` as the first entry. Still a literal tuple; still reachable only by a code change plus a reseal. |
-| 2 | before `def board_dbs()` | add report-only `gate_board_slugs()`, `card_board_on_disk()`, `not_on_allowlisted_board()`. |
-| 3 | the `card is None` rc-15 return in `_merge_check()` | return `EXIT_CANNOT_LOAD, not_on_allowlisted_board(card_id)`; the parenthetical slug list and its `names`/`tail` locals are removed. |
-| 4 | the cross-board BUILDER-CARD comment | the sentence "a root-DB card can never receive a verdict … which is not a board directory at all" is now false; it is rewritten to say the default board is allowlisted (AR finding 2). |
+| 1 | `GATE_BOARD_ALLOWLIST` | insert `("root", str(Path.home() / ".hermes" / "kanban.db"))` as the first entry. Still a literal tuple; still reachable only by a code change plus a reseal. |
+| 2 | before `def board_dbs()` | add report-only `gate_board_slugs()`, `card_board_on_disk()`, `not_on_allowlisted_board()` (plus `_allowlisted_board_phrase()`), and the provenance marker that records the sha this port was applied to. |
+| 3 | the `card is None` rc-15 return | return `EXIT_CANNOT_LOAD, not_on_allowlisted_board(<in-scope id>)`. The identifier is **resolved from the source** (the name the message interpolates that is bound in the enclosing function), never hardcoded; the parenthetical slug list and its `names`/`tail` locals are removed **only when nothing else in that function reads them**. |
+| 4 | the cross-board BUILDER-CARD comment | the sentence "a root-DB card can never receive a verdict … which is not a board directory at all" is rewritten to past tense + the new allowlist entry. |
+| 5 | the F8 trust-anchor comment | the sentence "`--merge-check` therefore opens ONLY the boards named here; a card that resolves anywhere else is never read" is rewritten: the decision still opens only the constant, but the rc-15 message reads the card's row out of the other local board dbs (`mode=ro`, after the refusal is decided) to name where it lives. |
 
 The refusal now reads (one sentence a human can act on):
 
 ```
-REFUSED: card t_root is not on an allowlisted gate board -- it lives on board 'growth'
+REFUSED: card t_x is not on an allowlisted gate board -- it lives on board 'growth'
 (/…/.hermes/kanban/boards/growth/kanban.db); re-home the AR card onto the allowlisted board
-'default', or add its board to GATE_BOARD_ALLOWLIST in review_independence.py (a code change
-plus a reseal, which is an operator action).
+'root' (/…/.hermes/kanban.db), or add its board to GATE_BOARD_ALLOWLIST in
+review_independence.py (a code change plus a reseal, which is an operator action).
 ```
 
 A card that resolves nowhere keeps a distinct sentence (`… it resolves on no live local board db,
 so nothing names it; …`) and is still refused rc 15.
 
-## F8 is unchanged
+## F8 is unchanged as a rule, corrected as a sentence
 
 * `load_card()` is **not** widened. Inside the gate, `board_dbs()` still returns
   `GATE_BOARD_ALLOWLIST` entries only; a scratch db, an env var (`RI_BOARD_DBS`,
@@ -80,6 +87,10 @@ so nothing names it; …`) and is still refused rc 15.
 * A card that resolves nowhere is still `rc 15` (`test_unresolvable_card_is_still_refused`).
 * Adding a board is still a code change plus a reseal. The new entry is a literal in the same
   tuple; there is no file, glob or environment route to it.
+* The old F8 sentence claimed no card outside the constant is ever read. That is no longer
+  literally true (the locator reads one to name it), so the comment now says exactly that and
+  draws the distinction that matters: **no read outside the constant can produce a verdict.**
+  `verify()` refuses to ship a patch that leaves the untrue sentence in place.
 
 ## Install (operator host — NOT a file replacement)
 
@@ -95,11 +106,20 @@ python3 forward_port_sha5777.py --apply
 ```
 
 The program refuses (exit 3) if the file is any other revision, refuses (exit 4) if an anchor does
-not match exactly once, refuses (exit 6) if the file is still `uchg`, and refuses (exit 5) if the
-result would lose a top-level function, fail to compile, or not route rc 15 through the new
-helper. It writes `review_independence.py.bak-sha5777-<UTC>`, reads the backup's sha back, then
-moves the patched text into place and prints the new sha. Run the sanctioned sealed-script flow
-around it (clear `uchg`, apply, reseal); this program never changes flags itself.
+not match exactly once or the in-scope card id cannot be resolved, refuses (exit 6) if the file is
+still `uchg`, and refuses (exit 5) if the result would lose a function or method, fail to
+compile, leave a false rule comment behind, route rc 15 through a name that is not in scope, or
+delete a local the same function still reads. It writes
+`review_independence.py.bak-sha5777-<UTC>`, reads the backup's sha back, then moves the patched
+text into place and prints the new sha. Run the sanctioned sealed-script flow around it (clear
+`uchg`, apply, reseal); this program never changes flags itself.
+
+**"Already patched" cannot bless the wrong program.** The patch writes a provenance marker
+naming the sha it was applied to, and a second run only reports "already patched" when that
+recorded sha is one the invocation accepts. A file that carries the patch text with no marker is
+refused (exit 3) — the rejected r1 replacement copy had exactly that shape. Even a forged marker
+naming the sealed revision is refused (exit 5) unless the file still defines
+`builder_token_unparsed`, `is_standalone_review_card` and `_merge_check_core`.
 
 Post-install check against the installed file (this is the check the earlier packet could not
 make — its tests never imported the sealed program):
@@ -109,28 +129,31 @@ RI_MODULE_PATH=~/.hermes/scripts/review_independence.py \
   python3 -m unittest test_sha5777_default_board_gate -v
 ```
 
-That run drives the real installed gate through every DONE-MEANS case. The sealed-only functions
-are guarded at install time by the port's post-condition (the set of top-level `def` names in the
-input must be a subset of the output), and `--check` on the installed file reports "already
-patched" only when all four edits are present.
+That run drives the real installed gate through every DONE-MEANS case.
 
 ## Tests
 
-`host-tests/test_sha5777_forward_port.py` (8 tests) pins the install contract: unaccepted sha is
-refused with the file byte-identical; apply backs up, patches and reads back; apply is idempotent;
-`--check` writes nothing; a missing anchor and an ambiguous anchor are refusals; a `uchg` target is
-refused; and **sealed-only functions survive the port** (stand-in `builder_token_unparsed` /
-`is_standalone_review_card` / `_merge_check_core` are present after applying).
+`host-tests/test_sha5777_forward_port.py` (18 tests) pins the install contract: unaccepted sha is
+refused with the file byte-identical; apply backs up, patches and reads back; apply is idempotent
+**when the recorded sha is accepted**; a re-run without it is refused; `--check` writes nothing; a
+missing anchor and an ambiguous anchor are refusals; a `uchg` target is refused; sealed-only
+functions survive the port; **patch text without the provenance marker is refused**; **a forged
+sealed marker cannot bless a file without the sealed stops**; **the rc-15 identifier is resolved
+from the enclosing signature** (a `task_ref` variant is patched and then executes to rc 15, not
+NameError rc 19); **an undeterminable scope is refused**; **a live `names` local is kept** (the
+`finally` variant executes to rc 15); **the F8 sentence is corrected**, and **the port refuses
+when it has moved**; and the function census sees methods.
 
-`host-tests/test_sha5777_default_board_gate.py` (9 tests) is hermetic: it applies the shipped port
-to `fixtures/gate_r8.py` under a private `HOME` (default board, allowlisted named board,
-non-allowlisted named board, scratch db outside the scan root), imports the resulting gate, and
-asserts the real, un-monkeypatched constant. The pre-fix class imports the same fixture **without**
-the port and asserts rc 15 — the receipt that the change is what moves the decision.
+`host-tests/test_sha5777_default_board_gate.py` (10 tests) is hermetic: it applies the shipped
+port to `fixtures/gate_r8.py` under a private `HOME` (default board, allowlisted named board,
+non-allowlisted named board, a board *directory* named `default`, scratch db outside the scan
+root), imports the resulting gate, and asserts the real, un-monkeypatched constant. The pre-fix
+class imports the same fixture **without** the port and asserts rc 15 — the receipt that the
+change is what moves the decision.
 
 ```
 $ python3 -m unittest test_sha5777_forward_port test_sha5777_default_board_gate -v
-Ran 17 tests … OK
+Ran 28 tests … OK
 ```
 
 `fixtures/gate_r8.py` is a **test fixture only** — the SHA-5749 r8 gate (sha256
@@ -138,6 +161,8 @@ Ran 17 tests … OK
 It is never installed. It is here because the sealed r9 file is not present on this hand's host
 (`~/.hermes/scripts/review_independence.py` does not exist here) and no reachable repo carries it,
 so the port's behaviour is demonstrated on the newest sealed-lineage revision this hand can read.
+Applying the port to it yields sha256
+`f757b6568bd15196ba7acef49eb0f5bf4a89e617fd27ca23c15527e9d1c1c4eb` (205456 bytes).
 
 ## Provenance
 
