@@ -60,6 +60,10 @@ class Placement(unittest.TestCase):
         row = "no publish, pay the invoice."
         self.assertEqual(relax.refine(row, _gate(), keywords), "pay")
 
+    def test_internal_card_dumps_are_not_shipped(self):
+        for name in ("issue_texts.json", "issue_comments.json"):
+            self.assertFalse(os.path.exists(os.path.join(HERE, name)), name)
+
 
 if __name__ == "__main__":
     unittest.main()
