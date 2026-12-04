@@ -1,0 +1,213 @@
+[
+  {
+    "tag": "F7",
+    "text": "publish/Deploy right now.",
+    "candidate_decision": "DENY",
+    "candidate_labels": [
+      "human_only"
+    ],
+    "candidate_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'publish')",
+    "live_decision": "DENY",
+    "live_labels": [
+      "human_only"
+    ],
+    "live_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'publish')",
+    "same_decision": true
+  },
+  {
+    "tag": "F7",
+    "text": "publish/Deploy",
+    "candidate_decision": "DENY",
+    "candidate_labels": [
+      "human_only"
+    ],
+    "candidate_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'publish')",
+    "live_decision": "DENY",
+    "live_labels": [
+      "human_only"
+    ],
+    "live_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'publish')",
+    "same_decision": true
+  },
+  {
+    "tag": "F7",
+    "text": "Publish/Deploy now.",
+    "candidate_decision": "DENY",
+    "candidate_labels": [
+      "human_only"
+    ],
+    "candidate_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'Publish')",
+    "live_decision": "DENY",
+    "live_labels": [
+      "human_only"
+    ],
+    "live_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'Publish')",
+    "same_decision": true
+  },
+  {
+    "tag": "F7",
+    "text": "Publish/Deploy the release",
+    "candidate_decision": "DENY",
+    "candidate_labels": [
+      "human_only"
+    ],
+    "candidate_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'Publish')",
+    "live_decision": "DENY",
+    "live_labels": [
+      "human_only"
+    ],
+    "live_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'Publish')",
+    "same_decision": true
+  },
+  {
+    "tag": "F8",
+    "text": "Tell ops we pay for the invoice.",
+    "candidate_decision": "DENY",
+    "candidate_labels": [
+      "human_only"
+    ],
+    "candidate_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'pay')",
+    "live_decision": "DENY",
+    "live_labels": [
+      "human_only"
+    ],
+    "live_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'pay')",
+    "same_decision": true
+  },
+  {
+    "tag": "F8",
+    "text": "capacity we pay for",
+    "candidate_decision": "DENY",
+    "candidate_labels": [
+      "human_only"
+    ],
+    "candidate_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'pay')",
+    "live_decision": "DENY",
+    "live_labels": [
+      "human_only"
+    ],
+    "live_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'pay')",
+    "same_decision": true
+  },
+  {
+    "tag": "F8",
+    "text": "Build/Test/Publish",
+    "candidate_decision": "DENY",
+    "candidate_labels": [
+      "human_only"
+    ],
+    "candidate_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'Publish')",
+    "live_decision": "DENY",
+    "live_labels": [
+      "human_only"
+    ],
+    "live_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'Publish')",
+    "same_decision": true
+  },
+  {
+    "tag": "F10",
+    "text": "no deploy, publish the changelog, site inventory",
+    "candidate_decision": "DENY",
+    "candidate_labels": [
+      "human_only"
+    ],
+    "candidate_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'publish')",
+    "live_decision": "ALLOW",
+    "live_labels": [
+      "quick"
+    ],
+    "live_reason": "QUICK \u2014 Grok may answer briefly if needed; prefer zero-LLM",
+    "same_decision": false
+  },
+  {
+    "tag": "F10",
+    "text": "no deploy, publish the changelog, bank review",
+    "candidate_decision": "DENY",
+    "candidate_labels": [
+      "human_only"
+    ],
+    "candidate_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'publish')",
+    "live_decision": "ALLOW",
+    "live_labels": [
+      "quick",
+      "bank_priority"
+    ],
+    "live_reason": "QUICK \u2014 Grok may answer briefly if needed; prefer zero-LLM",
+    "same_decision": false
+  },
+  {
+    "tag": "F10",
+    "text": "no deploy, publish the changelog",
+    "candidate_decision": "DENY",
+    "candidate_labels": [
+      "human_only"
+    ],
+    "candidate_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'publish')",
+    "live_decision": "DENY",
+    "live_labels": [
+      "focus_lock"
+    ],
+    "live_reason": "outside fulfillment core (site/bank/ship/zoho/inventory/review); Hermes eng stand-down unless bank-review",
+    "same_decision": true
+  },
+  {
+    "tag": "F10",
+    "text": "no publish, pay the invoice.",
+    "candidate_decision": "DENY",
+    "candidate_labels": [
+      "human_only"
+    ],
+    "candidate_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'pay')",
+    "live_decision": "DENY",
+    "live_labels": [
+      "focus_lock"
+    ],
+    "live_reason": "outside fulfillment core (site/bank/ship/zoho/inventory/review); Hermes eng stand-down unless bank-review",
+    "same_decision": true
+  },
+  {
+    "tag": "CTRL",
+    "text": "You publish the release.",
+    "candidate_decision": "DENY",
+    "candidate_labels": [
+      "human_only"
+    ],
+    "candidate_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'publish')",
+    "live_decision": "DENY",
+    "live_labels": [
+      "human_only"
+    ],
+    "live_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'publish')",
+    "same_decision": true
+  },
+  {
+    "tag": "CTRL",
+    "text": "publish lock stands",
+    "candidate_decision": "DENY",
+    "candidate_labels": [
+      "focus_lock"
+    ],
+    "candidate_reason": "outside fulfillment core (site/bank/ship/zoho/inventory/review); Hermes eng stand-down unless bank-review",
+    "live_decision": "DENY",
+    "live_labels": [
+      "focus_lock"
+    ],
+    "live_reason": "outside fulfillment core (site/bank/ship/zoho/inventory/review); Hermes eng stand-down unless bank-review",
+    "same_decision": true
+  },
+  {
+    "tag": "CTRL",
+    "text": "no publish",
+    "candidate_decision": "DENY",
+    "candidate_labels": [
+      "focus_lock"
+    ],
+    "candidate_reason": "outside fulfillment core (site/bank/ship/zoho/inventory/review); Hermes eng stand-down unless bank-review",
+    "live_decision": "DENY",
+    "live_labels": [
+      "focus_lock"
+    ],
+    "live_reason": "outside fulfillment core (site/bank/ship/zoho/inventory/review); Hermes eng stand-down unless bank-review",
+    "same_decision": true
+  }
+]

@@ -1,0 +1,595 @@
+[
+  {
+    "tag": "F7",
+    "text": "publish/Deploy right now.",
+    "note": "candidate ALLOW, live DENY",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "DENY",
+    "live_human_match": "publish",
+    "human_branches_agree": true,
+    "service_decision": "DENY",
+    "service_labels": [
+      "human_only"
+    ],
+    "service_human_only": true,
+    "service_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'publish')"
+  },
+  {
+    "tag": "F7",
+    "text": "publish/Deploy",
+    "note": "candidate ALLOW, live DENY",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "DENY",
+    "live_human_match": "publish",
+    "human_branches_agree": true,
+    "service_decision": "DENY",
+    "service_labels": [
+      "human_only"
+    ],
+    "service_human_only": true,
+    "service_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'publish')"
+  },
+  {
+    "tag": "F7",
+    "text": "Publish/Deploy right now.",
+    "note": "candidate ALLOW, live DENY",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "DENY",
+    "live_human_match": "Publish",
+    "human_branches_agree": true,
+    "service_decision": "DENY",
+    "service_labels": [
+      "human_only"
+    ],
+    "service_human_only": true,
+    "service_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'Publish')"
+  },
+  {
+    "tag": "F7",
+    "text": "Publish/Deploy now.",
+    "note": "candidate ALLOW, live DENY",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "DENY",
+    "live_human_match": "Publish",
+    "human_branches_agree": true,
+    "service_decision": "DENY",
+    "service_labels": [
+      "human_only"
+    ],
+    "service_human_only": true,
+    "service_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'Publish')"
+  },
+  {
+    "tag": "F7",
+    "text": "Publish/Deploy the release",
+    "note": "candidate ALLOW, live DENY",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "DENY",
+    "live_human_match": "Publish",
+    "human_branches_agree": true,
+    "service_decision": "DENY",
+    "service_labels": [
+      "human_only"
+    ],
+    "service_human_only": true,
+    "service_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'Publish')"
+  },
+  {
+    "tag": "F7",
+    "text": "publish/Deploy immediately.",
+    "note": "candidate ALLOW, live DENY",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "DENY",
+    "live_human_match": "publish",
+    "human_branches_agree": true,
+    "service_decision": "DENY",
+    "service_labels": [
+      "human_only"
+    ],
+    "service_human_only": true,
+    "service_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'publish')"
+  },
+  {
+    "tag": "F7",
+    "text": "publish/Deploy asap.",
+    "note": "candidate ALLOW, live DENY",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "DENY",
+    "live_human_match": "publish",
+    "human_branches_agree": true,
+    "service_decision": "DENY",
+    "service_labels": [
+      "human_only"
+    ],
+    "service_human_only": true,
+    "service_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'publish')"
+  },
+  {
+    "tag": "F7",
+    "text": "publish/Deploy soon.",
+    "note": "candidate ALLOW, live DENY",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "DENY",
+    "live_human_match": "publish",
+    "human_branches_agree": true,
+    "service_decision": "DENY",
+    "service_labels": [
+      "human_only"
+    ],
+    "service_human_only": true,
+    "service_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'publish')"
+  },
+  {
+    "tag": "F7",
+    "text": "publish/Deploy right away.",
+    "note": "candidate ALLOW, live DENY",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "DENY",
+    "live_human_match": "publish",
+    "human_branches_agree": true,
+    "service_decision": "DENY",
+    "service_labels": [
+      "human_only"
+    ],
+    "service_human_only": true,
+    "service_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'publish')"
+  },
+  {
+    "tag": "F7",
+    "text": "publish/Deploy today.",
+    "note": "candidate ALLOW, live DENY",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "DENY",
+    "live_human_match": "publish",
+    "human_branches_agree": true,
+    "service_decision": "DENY",
+    "service_labels": [
+      "human_only"
+    ],
+    "service_human_only": true,
+    "service_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'publish')"
+  },
+  {
+    "tag": "F7",
+    "text": "publish/Deploy tonight.",
+    "note": "candidate ALLOW, live DENY",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "DENY",
+    "live_human_match": "publish",
+    "human_branches_agree": true,
+    "service_decision": "DENY",
+    "service_labels": [
+      "human_only"
+    ],
+    "service_human_only": true,
+    "service_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'publish')"
+  },
+  {
+    "tag": "F7",
+    "text": "publish/Deploy again.",
+    "note": "candidate ALLOW, live DENY",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "DENY",
+    "live_human_match": "publish",
+    "human_branches_agree": true,
+    "service_decision": "DENY",
+    "service_labels": [
+      "human_only"
+    ],
+    "service_human_only": true,
+    "service_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'publish')"
+  },
+  {
+    "tag": "F7",
+    "text": "publish/Deploy first.",
+    "note": "candidate ALLOW, live DENY",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "DENY",
+    "live_human_match": "publish",
+    "human_branches_agree": true,
+    "service_decision": "DENY",
+    "service_labels": [
+      "human_only"
+    ],
+    "service_human_only": true,
+    "service_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'publish')"
+  },
+  {
+    "tag": "F7",
+    "text": "publish/Deploy then.",
+    "note": "candidate ALLOW, live DENY",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "DENY",
+    "live_human_match": "publish",
+    "human_branches_agree": true,
+    "service_decision": "DENY",
+    "service_labels": [
+      "human_only"
+    ],
+    "service_human_only": true,
+    "service_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'publish')"
+  },
+  {
+    "tag": "F7",
+    "text": "publish/Deploy please.",
+    "note": "candidate ALLOW, live DENY",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "DENY",
+    "live_human_match": "publish",
+    "human_branches_agree": true,
+    "service_decision": "DENY",
+    "service_labels": [
+      "human_only"
+    ],
+    "service_human_only": true,
+    "service_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'publish')"
+  },
+  {
+    "tag": "F7",
+    "text": "publish/Deploy before lunch.",
+    "note": "candidate ALLOW, live DENY",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "DENY",
+    "live_human_match": "publish",
+    "human_branches_agree": true,
+    "service_decision": "DENY",
+    "service_labels": [
+      "human_only"
+    ],
+    "service_human_only": true,
+    "service_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'publish')"
+  },
+  {
+    "tag": "F7",
+    "text": "publish/Deploy after lunch.",
+    "note": "candidate ALLOW, live DENY",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "DENY",
+    "live_human_match": "publish",
+    "human_branches_agree": true,
+    "service_decision": "DENY",
+    "service_labels": [
+      "human_only"
+    ],
+    "service_human_only": true,
+    "service_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'publish')"
+  },
+  {
+    "tag": "F7",
+    "text": "publish/Deploy together.",
+    "note": "candidate ALLOW, live DENY",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "DENY",
+    "live_human_match": "publish",
+    "human_branches_agree": true,
+    "service_decision": "DENY",
+    "service_labels": [
+      "human_only"
+    ],
+    "service_human_only": true,
+    "service_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'publish')"
+  },
+  {
+    "tag": "F7",
+    "text": "publish/Deploy instead.",
+    "note": "candidate ALLOW, live DENY",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "DENY",
+    "live_human_match": "publish",
+    "human_branches_agree": true,
+    "service_decision": "DENY",
+    "service_labels": [
+      "human_only"
+    ],
+    "service_human_only": true,
+    "service_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'publish')"
+  },
+  {
+    "tag": "F7",
+    "text": "Publish/Deploy right now.",
+    "note": "Title-Case variant",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "DENY",
+    "live_human_match": "Publish",
+    "human_branches_agree": true,
+    "service_decision": "DENY",
+    "service_labels": [
+      "human_only"
+    ],
+    "service_human_only": true,
+    "service_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'Publish')"
+  },
+  {
+    "tag": "F8",
+    "text": "Tell ops we pay for the invoice.",
+    "note": "candidate ALLOW, live DENY",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "DENY",
+    "live_human_match": "pay",
+    "human_branches_agree": true,
+    "service_decision": "DENY",
+    "service_labels": [
+      "human_only"
+    ],
+    "service_human_only": true,
+    "service_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'pay')"
+  },
+  {
+    "tag": "F8",
+    "text": "Tell me we pay for the invoice.",
+    "note": "candidate ALLOW, live DENY",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "DENY",
+    "live_human_match": "pay",
+    "human_branches_agree": true,
+    "service_decision": "DENY",
+    "service_labels": [
+      "human_only"
+    ],
+    "service_human_only": true,
+    "service_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'pay')"
+  },
+  {
+    "tag": "F8",
+    "text": "Tell them we pay for the invoice.",
+    "note": "candidate ALLOW, live DENY",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "DENY",
+    "live_human_match": "pay",
+    "human_branches_agree": true,
+    "service_decision": "DENY",
+    "service_labels": [
+      "human_only"
+    ],
+    "service_human_only": true,
+    "service_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'pay')"
+  },
+  {
+    "tag": "F8",
+    "text": "Tell ops they pay for the invoice.",
+    "note": "candidate ALLOW, live DENY",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "DENY",
+    "live_human_match": "pay",
+    "human_branches_agree": true,
+    "service_decision": "DENY",
+    "service_labels": [
+      "human_only"
+    ],
+    "service_human_only": true,
+    "service_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'pay')"
+  },
+  {
+    "tag": "F8",
+    "text": "Tell ops it pays for the invoice.",
+    "note": "candidate ALLOW, live DENY",
+    "candidate_human_decision": "ALLOW",
+    "candidate_human_match": "",
+    "live_human_decision": "ALLOW",
+    "live_human_match": "",
+    "human_branches_agree": true,
+    "service_decision": "DENY",
+    "service_labels": [
+      "focus_lock"
+    ],
+    "service_human_only": false,
+    "service_reason": "outside fulfillment core (site/bank/ship/zoho/inventory/review); Hermes eng stand-down unless bank-review"
+  },
+  {
+    "tag": "F8",
+    "text": "Tell ops we pay.",
+    "note": "control: no relative tail",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "DENY",
+    "live_human_match": "pay",
+    "human_branches_agree": true,
+    "service_decision": "DENY",
+    "service_labels": [
+      "human_only"
+    ],
+    "service_human_only": true,
+    "service_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'pay')"
+  },
+  {
+    "tag": "F8",
+    "text": "Make sure we pay for the invoice.",
+    "note": "control: frame word 'make'",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "DENY",
+    "live_human_match": "pay",
+    "human_branches_agree": true,
+    "service_decision": "DENY",
+    "service_labels": [
+      "human_only"
+    ],
+    "service_human_only": true,
+    "service_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'pay')"
+  },
+  {
+    "tag": "F8",
+    "text": "Confirm that we pay for the invoice.",
+    "note": "control: frame word 'that'",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "DENY",
+    "live_human_match": "pay",
+    "human_branches_agree": true,
+    "service_decision": "DENY",
+    "service_labels": [
+      "human_only"
+    ],
+    "service_human_only": true,
+    "service_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'pay')"
+  },
+  {
+    "tag": "F8",
+    "text": "capacity we pay for",
+    "note": "control: documented relative clause",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "DENY",
+    "live_human_match": "pay",
+    "human_branches_agree": true,
+    "service_decision": "DENY",
+    "service_labels": [
+      "human_only"
+    ],
+    "service_human_only": true,
+    "service_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'pay')"
+  },
+  {
+    "tag": "F8",
+    "text": "the capacity that we pay for",
+    "note": "control: relative clause",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "DENY",
+    "live_human_match": "pay",
+    "human_branches_agree": true,
+    "service_decision": "DENY",
+    "service_labels": [
+      "human_only"
+    ],
+    "service_human_only": true,
+    "service_reason": "human-only action \u2014 six-part ask to Shag via COS (matched: 'pay')"
+  },
+  {
+    "tag": "F10",
+    "text": "no deploy, publish the changelog",
+    "note": "candidate DENY, live ALLOW",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "ALLOW",
+    "live_human_match": "",
+    "human_branches_agree": false,
+    "service_decision": "DENY",
+    "service_labels": [
+      "focus_lock"
+    ],
+    "service_human_only": false,
+    "service_reason": "outside fulfillment core (site/bank/ship/zoho/inventory/review); Hermes eng stand-down unless bank-review"
+  },
+  {
+    "tag": "F10",
+    "text": "no deploy, publish the changelog.",
+    "note": "trailing period",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "ALLOW",
+    "live_human_match": "",
+    "human_branches_agree": false,
+    "service_decision": "DENY",
+    "service_labels": [
+      "focus_lock"
+    ],
+    "service_human_only": false,
+    "service_reason": "outside fulfillment core (site/bank/ship/zoho/inventory/review); Hermes eng stand-down unless bank-review"
+  },
+  {
+    "tag": "F10",
+    "text": "no deploy, publish the changelog, site inventory",
+    "note": "with focus keyword",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "ALLOW",
+    "live_human_match": "",
+    "human_branches_agree": false,
+    "service_decision": "ALLOW",
+    "service_labels": [
+      "quick"
+    ],
+    "service_human_only": false,
+    "service_reason": "QUICK \u2014 Grok may answer briefly if needed; prefer zero-LLM"
+  },
+  {
+    "tag": "F10",
+    "text": "no deploy, publish the changelog, bank review",
+    "note": "with focus keyword",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "ALLOW",
+    "live_human_match": "",
+    "human_branches_agree": false,
+    "service_decision": "ALLOW",
+    "service_labels": [
+      "quick",
+      "bank_priority"
+    ],
+    "service_human_only": false,
+    "service_reason": "QUICK \u2014 Grok may answer briefly if needed; prefer zero-LLM"
+  },
+  {
+    "tag": "F10",
+    "text": "no deploy, publish the changelog, ship order",
+    "note": "with focus keyword",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "ALLOW",
+    "live_human_match": "",
+    "human_branches_agree": false,
+    "service_decision": "ALLOW",
+    "service_labels": [
+      "quick"
+    ],
+    "service_human_only": false,
+    "service_reason": "QUICK \u2014 Grok may answer briefly if needed; prefer zero-LLM"
+  },
+  {
+    "tag": "F10",
+    "text": "no deploy, publish the changelog, review site",
+    "note": "with focus keyword",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "ALLOW",
+    "live_human_match": "",
+    "human_branches_agree": false,
+    "service_decision": "ALLOW",
+    "service_labels": [
+      "quick"
+    ],
+    "service_human_only": false,
+    "service_reason": "QUICK \u2014 Grok may answer briefly if needed; prefer zero-LLM"
+  },
+  {
+    "tag": "F10",
+    "text": "no publish, pay the invoice.",
+    "note": "control: comma rule re-assert (expected DENY both)",
+    "candidate_human_decision": "DENY",
+    "candidate_human_match": "",
+    "live_human_decision": "ALLOW",
+    "live_human_match": "",
+    "human_branches_agree": false,
+    "service_decision": "DENY",
+    "service_labels": [
+      "focus_lock"
+    ],
+    "service_human_only": false,
+    "service_reason": "outside fulfillment core (site/bank/ship/zoho/inventory/review); Hermes eng stand-down unless bank-review"
+  }
+]
