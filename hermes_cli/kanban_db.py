@@ -30,7 +30,8 @@ from pathlib import Path
 from typing import Any, Iterable, Optional
 
 from hermes_cli.kanban_workflow import DEFAULT_STATUSES as VALID_STATUSES
-from toolsets import get_toolset_names
+from hermes_cli.kanban_db_project_link import project_from_source_task
+from tools.toolsets import get_toolset_names
 from utils import unlink_files_older_than
 
 _log = logging.getLogger(__name__)
@@ -93,7 +94,7 @@ def _git_out(cwd: Path, *args: str, timeout: int = 30) -> Optional[str]:
     try:
         result = subprocess.run(
             ["git", "-C", str(cwd), *args],
-            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            capture_output=True, stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
             timeout=timeout, check=False,
         )
     except Exception:
@@ -930,7 +931,15 @@ CREATE TABLE IF NOT EXISTS task_runs (
     --          gave_up | reclaimed | (null while still running)
     summary             TEXT,
     metadata            TEXT,
-    error               TEXT
+    error               TEXT,
+    -- SHA-5761: stamped by _claim_and_open_run in the claim transaction, so review
+    -- independence is a machine-written fact instead of something a run can read out of
+    -- its own card's status or handoff order. run_role: reviewer only for a claim out of
+    -- the review column, builder for every other lane; engine_family: family resolved at
+    -- claim time from the card's pin / the profile's default. NULL on both = no machine
+    -- fact (legacy row, synthetic run) and readers must treat it as NOT a reviewer.
+    run_role            TEXT,
+    engine_family       TEXT
 );
 
 -- Files attached to a task (PDFs, images, source documents). The blob
@@ -1052,9 +1061,9 @@ def _resolve_project_link(
     except Exception:
         project_obj = None
     if project_obj is None and project_source_task_id:
-        project_obj, project_repo = _project_from_source_task(
-            conn, _pdb, project_id, str(project_source_task_id),
-        )
+        project_obj, project_repo = project_from_source_task(
+            get_task(conn, str(project_source_task_id)), _pdb, project_id,
+            workspace_kind, workspace_path)
         if project_obj is not None and workspace_kind == "scratch":
             workspace_kind = "worktree"
     if project_obj is None:
@@ -1070,48 +1079,6 @@ def _resolve_project_link(
         # ``<repo>/.worktrees/<task-id>`` keyed on the new task id.
         project_repo = str(project_obj.primary_path)
     return project_obj.id, project_obj, project_repo, workspace_kind
-
-
-def _project_from_source_task(
-    conn: sqlite3.Connection, _pdb: Any, project_id: str, source_task_id: str,
-) -> tuple[Any, Optional[str]]:
-    """Recover a Project (and its repo) from a canonical project-linked
-    worktree task on this board. Worker profiles have their own projects.db
-    while the Kanban DB is shared, so this carries the repo + branch
-    convention forward without opening the creator's store and without
-    reusing the source task's literal worktree path. ``(None, None)`` when
-    the source task is not a ``<repo>/.worktrees/<id>`` project worktree."""
-    source_task = get_task(conn, source_task_id)
-    if not (
-        source_task is not None
-        and source_task.project_id == project_id
-        and source_task.workspace_kind == "worktree"
-        and source_task.workspace_path
-    ):
-        return None, None
-    source_path = Path(source_task.workspace_path)
-    if not (
-        source_path.is_absolute()
-        and source_path.name == source_task.id
-        and source_path.parent.name == ".worktrees"
-    ):
-        return None, None
-    project_slug = None
-    if source_task.branch_name:
-        prefix, separator, leaf = source_task.branch_name.partition("/")
-        if separator and (leaf == source_task.id or leaf.startswith(f"{source_task.id}-")):
-            with contextlib.suppress(ValueError):
-                project_slug = _pdb.normalize_slug(prefix)
-    if project_slug is None:
-        with contextlib.suppress(ValueError):
-            project_slug = _pdb.normalize_slug(project_id)
-    if not project_slug:
-        return None, None
-    project_repo = str(source_path.parent.parent)
-    project_obj = _pdb.Project(
-        id=project_id, slug=project_slug, name=project_slug, created_at=0, primary_path=project_repo,
-    )
-    return project_obj, project_repo
 
 
 def _normalize_task_skills(skills: Optional[Iterable[str]]) -> Optional[list[str]]:
@@ -2121,12 +2088,68 @@ def unsatisfied_parents(conn: sqlite3.Connection, task_id: str) -> list[tuple[st
     return [(row["id"], row["status"]) for row in rows]
 
 
+RUN_ROLE_BUILDER = "builder"
+RUN_ROLE_REVIEWER = "reviewer"
+
+_CLAIM_GATE_UNSET = object()
+_CLAIM_GATE: Any = _CLAIM_GATE_UNSET
+
+
+def _claim_gate_module() -> Any:
+    """Host-local review-independence gate, loaded best-effort (SHA-5761).
+
+    The gate (``~/.hermes/scripts/review_independence.py``, or ``$RI_GATE_PATH``) owns the
+    ONE engine-family map; this module asks it for the family a claim will run instead of
+    forking that map. Absent, unimportable or raising -> ``None``, and the claim records
+    no family (NULL = not provable at claim time, never a guess). A stock tree, or any
+    host without the gate, claims exactly as it did before.
+    """
+    global _CLAIM_GATE
+    if _CLAIM_GATE is not _CLAIM_GATE_UNSET:
+        return _CLAIM_GATE
+    _CLAIM_GATE = None
+    try:
+        import importlib.util
+
+        path = os.environ.get("RI_GATE_PATH") or os.path.expanduser(
+            "~/.hermes/scripts/review_independence.py"
+        )
+        if os.path.exists(path):
+            spec = importlib.util.spec_from_file_location(
+                "hermes_review_independence_claim", path
+            )
+            if spec is not None and spec.loader is not None:
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+                _CLAIM_GATE = module
+    except Exception:  # a broken gate must never break a claim
+        _log.debug("review-independence gate unavailable at claim time", exc_info=True)
+    return _CLAIM_GATE
+
+
+def _claim_engine_family(
+    profile: Optional[str], model: Optional[str], provider: Optional[str]
+) -> Optional[str]:
+    """Family of the engine this claim will run, from the host gate; None when unproven."""
+    gate = _claim_gate_module()
+    resolver = getattr(gate, "claim_engine_family", None) if gate is not None else None
+    if resolver is None:
+        return None
+    try:
+        family = resolver(profile or "", model or "", provider or "")
+    except Exception:  # never break a claim over a family lookup
+        return None
+    if not family:
+        return None
+    return str(family).strip().lower() or None
+
+
 def _claim_and_open_run(
     conn: sqlite3.Connection, task_id: str, source_status: str, lock: str, expires: int, now: int,
-    *, event_extra: Optional[dict] = None,
+    *, event_extra: Optional[dict] = None, expect_assignee: Optional[str] = None,
 ) -> Optional[int]:
-    """CAS ``source_status -> running``, open a run row, emit ``claimed``; None
-    when the CAS lost. Caller holds the txn."""
+    """CAS ``source_status -> running`` (and still ``expect_assignee``'s, when given), open a
+    run row, emit ``claimed``; None when the CAS lost. Caller holds the txn."""
     cur = conn.execute(
         f"""
         UPDATE tasks
@@ -2136,27 +2159,41 @@ def _claim_and_open_run(
                started_at    = COALESCE(started_at, ?)
          WHERE id = ?
            AND status = '{source_status}'
-           AND claim_lock IS NULL
+           AND claim_lock IS NULL AND (? IS NULL OR assignee = ?)
         """,
-        (lock, expires, now, task_id),
+        (lock, expires, now, task_id, expect_assignee, expect_assignee),
     )
     if cur.rowcount != 1:
         return None
     trow = conn.execute(
-        "SELECT assignee, max_runtime_seconds, current_step_key "
+        "SELECT assignee, max_runtime_seconds, current_step_key, "
+        "model_override, provider_override "
         "FROM tasks WHERE id = ?", (task_id,),
     ).fetchone()
+    # SHA-5761: the run's role is written HERE, in the claim transaction, from the claim's
+    # own source status -- `reviewer` only for a claim out of the review column, `builder`
+    # for every other lane. No worker tool can write task_runs, so a run cannot make
+    # itself a reviewer, and review independence stops being inferable from card state
+    # (t_5b6fe308: the builder's own rework run out of `ready` read as a reviewer run
+    # because its run id was newer than the last `review_requested`).
+    run_role = RUN_ROLE_REVIEWER if source_status == "review" else RUN_ROLE_BUILDER
+    engine_family = _claim_engine_family(
+        trow["assignee"] if trow else None,
+        trow["model_override"] if trow else None,
+        trow["provider_override"] if trow else None,
+    )
     run_cur = conn.execute(
         """
         INSERT INTO task_runs (
             task_id, profile, step_key, status,
             claim_lock, claim_expires, max_runtime_seconds,
-            started_at
-        ) VALUES (?, ?, ?, 'running', ?, ?, ?, ?)
+            started_at, run_role, engine_family
+        ) VALUES (?, ?, ?, 'running', ?, ?, ?, ?, ?, ?)
         """,
         (
             task_id, trow["assignee"] if trow else None, trow["current_step_key"] if trow else None,
             lock, expires, trow["max_runtime_seconds"] if trow else None, now,
+            run_role, engine_family,
         ),
     )
     run_id = run_cur.lastrowid
@@ -2170,12 +2207,12 @@ def _claim_and_open_run(
 
 def claim_task(
     conn: sqlite3.Connection, task_id: str, *, ttl_seconds: Optional[int] = None,
-    claimer: Optional[str] = None,
+    claimer: Optional[str] = None, expect_assignee: Optional[str] = None,
 ) -> Optional[Task]:
     """Atomically transition ``ready -> running``.
 
     Returns the claimed ``Task`` on success, ``None`` if the task was
-    already claimed (or is not in ``ready`` status).
+    already claimed (or is not ``ready``, or no longer ``expect_assignee``'s).
     """
     now = int(time.time())
     lock = claimer or _claimer_id()
@@ -2195,7 +2232,7 @@ def claim_task(
         _reclaim_dangling_run(
             conn, task_id, statuses=("ready",), now=now, note="invariant recovery on re-claim",
         )
-        run_id = _claim_and_open_run(conn, task_id, "ready", lock, expires, now)
+        run_id = _claim_and_open_run(conn, task_id, "ready", lock, expires, now, expect_assignee=expect_assignee)
         if run_id is None:
             return None
         claimed = get_task(conn, task_id)
@@ -2205,7 +2242,7 @@ def claim_task(
 
 def claim_review_task(
     conn: sqlite3.Connection, task_id: str, *, ttl_seconds: Optional[int] = None,
-    claimer: Optional[str] = None,
+    claimer: Optional[str] = None, expect_assignee: Optional[str] = None,
 ) -> Optional[Task]:
     """Atomic ``review -> running`` (None when lost). Parents are re-checked
     (one may have reopened meanwhile) and a NEW run tracks the reviewer
@@ -2227,7 +2264,7 @@ def claim_review_task(
             return None
         run_id = _claim_and_open_run(
             conn, task_id, "review", lock, expires, now, event_extra={"source_status": "review"},
-        )
+            expect_assignee=expect_assignee)
         if run_id is None:
             return None
         return get_task(conn, task_id)

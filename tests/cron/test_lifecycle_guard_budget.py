@@ -146,13 +146,15 @@ def test_remote_read_refusal_names_the_path_and_the_remediation(monkeypatch):
     assert refusal is not None
     assert "/remote/b.sh" in refusal
     assert "_MAX_LIFECYCLE_SCAN_REMOTE_READS" in refusal
+    assert "not a gateway lifecycle command" in refusal
 
 
-def test_unexpanded_shell_token_is_never_read_from_the_backend(tmp_path):
+def test_unexpanded_shell_token_that_cannot_resolve_is_never_read(tmp_path):
     """A wrapper whose every reference is `"${CHECKS}/x.sh"` must not spend the
-    remote-read budget: the guard cannot expand the variable, so each such
-    candidate is a guaranteed miss — and enough of them refused the wrapper
-    outright, which is the sanctioned-reseal break in #SHA-5770."""
+    remote-read budget: the guard cannot expand the variable, no file carries that
+    literal name, so each such candidate is a guaranteed miss — and enough of them
+    refused the wrapper outright, which is the sanctioned-reseal break in #SHA-5770.
+    """
     reads: list[str] = []
     lines = [f'bash "${{CHECKS}}/guard_{index:02d}.sh" --verify "$TARGET"' for index in range(70)]
     wrapper = tmp_path / "reseal.sh"
@@ -165,19 +167,27 @@ def test_unexpanded_shell_token_is_never_read_from_the_backend(tmp_path):
     assert reads == []
 
 
-def test_glob_and_command_substitution_tokens_are_not_read_either(tmp_path):
-    reads: list[str] = []
-    wrapper = tmp_path / "glob.sh"
-    wrapper.write_text(
-        'bash "${CHECKS}"/*.sh\nbash "$(dirname "$0")/x.sh"\n',
-        encoding="utf-8",
-    )
+def test_real_file_with_a_shell_metacharacter_in_its_name_is_still_scanned(tmp_path):
+    """`bash './weird$name.sh'` really runs that literal file, so it is still a candidate.
 
-    assert (
-        guard(f"bash {shlex.quote(str(wrapper))}", read_remote_script=lambda p: reads.append(p) or None)
-        is False
-    )
-    assert reads == []
+    The skip must be an exists-aware narrowing, not a blanket rule on `$`/`?`/`*`: a
+    blanket rule let a real script escape the lifecycle scan (#SHA-5770).
+    """
+    reads: list[str] = []
+
+    def remote(path: str) -> str:
+        reads.append(path)
+        return "hermes gateway restart\n" if path.endswith("weird$name.sh") else "echo ok\n"
+
+    (tmp_path / "weird$name.sh").write_text("hermes gateway restart\n", encoding="utf-8")
+    (tmp_path / "weird?name.sh").write_text("hermes gateway restart\n", encoding="utf-8")
+
+    assert guard(
+        "bash './weird$name.sh'", cwd=str(tmp_path), read_remote_script=remote,
+    ) is True
+    assert guard(
+        "bash './weird?name.sh'", cwd=str(tmp_path), read_remote_script=remote,
+    ) is True
 
 
 def test_remote_script_sanitizer_honours_remaining_budget():

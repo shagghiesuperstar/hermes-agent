@@ -3,8 +3,12 @@
 `gateway_lifecycle_block` used to pass a backend reader on EVERY backend, including ``local``,
 where the host read inside ``_read_script_for_guard`` has already covered the same filesystem.
 Each unresolvable candidate token then cost one ``env.execute("head -c …")`` subprocess and one
-"remote read" charge, so a reseal wrapper whose references are all ``"${CHECKS}/x.sh"`` exhausted
-the 64-read cap and was refused — the sanctioned reseal path could not run from a Hermes session.
+"remote read" charge, so a reseal wrapper whose references are all ``"${CHECKS}/x.sh"`` — or that
+simply names 70 steps that are not on disk — exhausted the 64-read cap and was refused. The
+sanctioned reseal path could not run from a Hermes session.
+
+The reader still exists for backends that are NOT this host, and dropping it on ``local`` must not
+weaken the verdict: a lifecycle command inside a referenced script still blocks.
 """
 
 from __future__ import annotations
@@ -31,9 +35,9 @@ class _RecordingEnv:
 
 @pytest.fixture()
 def supervised(monkeypatch):
-    from tools import process_registry
+    import gateway.systemd_scope as scope
 
-    monkeypatch.setattr(process_registry, "_is_supervised_gateway_process", lambda: True)
+    monkeypatch.setattr(scope, "_is_supervised_gateway_process", lambda: True)
 
 
 def _wrapper(tmp_path, references: int = 70) -> str:
@@ -52,6 +56,27 @@ def test_local_backend_is_never_asked_to_read_again(supervised, tmp_path):
         command=f"RESEAL_CARD=card-1 bash {_wrapper(tmp_path)} review-pin-guard.py",
         env=env, env_type="local", cwd=str(tmp_path), workdir=None,
         session_key="sha-5770-local",
+    )
+    assert blocked is None
+    assert env.commands == []
+
+
+def test_local_backend_does_not_subprocess_paths_that_are_not_on_disk(supervised, tmp_path):
+    """No metacharacters here: 70 plain relative references that do not exist.
+
+    The host read is the whole answer on a local backend, so the walk must not spawn one
+    ``head -c`` subprocess per missing path and spend the 64-read cap on them.
+    """
+    env = _RecordingEnv(str(tmp_path))
+    script = tmp_path / "wrapper.sh"
+    script.write_text(
+        "".join(f"bash ./absent_step_{index:02d}.sh\n" for index in range(70)),
+        encoding="utf-8",
+    )
+
+    blocked = gateway_lifecycle_block(
+        command=f"bash {script}", env=env, env_type="local", cwd=str(tmp_path), workdir=None,
+        session_key="sha-5770-local-absent",
     )
     assert blocked is None
     assert env.commands == []
@@ -83,3 +108,19 @@ def test_local_backend_still_blocks_a_lifecycle_command_in_a_referenced_script(s
     )
     assert blocked is not None
     assert json.loads(blocked)["exit_code"] == 1
+
+
+def test_local_backend_blocks_a_real_file_whose_name_carries_shell_metacharacters(supervised, tmp_path):
+    """`bash './weird$name.sh'` runs that literal file, so it is still a referenced script.
+
+    Skipping every metacharacter-bearing candidate (an earlier shape of this fix) let a real file
+    escape the scan; skipping only candidates whose literal path is missing does not.
+    """
+    for name in ("weird$name.sh", "weird?name.sh", "weird*name.sh"):
+        (tmp_path / name).write_text("hermes gateway restart\n", encoding="utf-8")
+        blocked = gateway_lifecycle_block(
+            command=f"bash './{name}'", env=_RecordingEnv(str(tmp_path)), env_type="local",
+            cwd=str(tmp_path), workdir=None, session_key=f"sha-5770-metachar-{name}",
+        )
+        assert blocked is not None, name
+        assert json.loads(blocked)["exit_code"] == 1
