@@ -25,6 +25,21 @@ Per-issue verdicts stay as they were for SHA-5704/5755/5770 — those three stil
 but on other lanes (HEAVY routing and `focus_lock`), not on the HUMAN keyword. SHA-5774
 becomes ALLOW.
 
+## Rework (SHA-5801 r2, after SHA-5802 `VERIFY: CONFIRMED 2`)
+
+Two HIGH findings were confirmed against head `45ce9b80faf8`; both are closed here and
+each has a fixture that fails on `45ce9b80` and passes on this head.
+
+| finding | shape | root cause | fix | test |
+|---|---|---|---|---|
+| **F1** | doc line + `Please pay the invoice.` | `refine()` returned `None` for the whole text at the documentation-line shortcut before the re-ask | `_documentation_occurrences()` masks only the occurrences ON the documentation line; every other occurrence is re-asked against the oracle | `R1` (DENY on `pay`), `R2` (doc line alone ALLOWs) |
+| **F2** | `It is ready, publish the release now.` / `Yesterday was staging, publish the release now.` | the clause split ignored commas, so a preceding pronoun/past marker exempted the comma-separated imperative | `_suppression_clause_bounds()` splits on `,` before the past-tense and declarative-subject exemptions | `R3`, `R4` (DENY on `publish`) |
+
+Measured after the rework: descriptive **11/11**, orders **24/25** (same disclosed `O19`
+pre-existing gap), limits **4/4** — no regression. `pytest` 54 passed / 6 skipped; the
+installer dry run passes 55/55 rows on import and on the first request as `__main__`,
+with the live file untouched (`17e2db92`).
+
 ## Known limits (deliberate, measured, not hidden)
 
 * `It will publish the release.` and `They publish the release every night.` now ALLOW.

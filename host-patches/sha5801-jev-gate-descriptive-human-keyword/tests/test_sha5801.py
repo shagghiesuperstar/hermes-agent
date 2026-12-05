@@ -100,6 +100,28 @@ def test_human_gate_only_rows(cand):
         assert cand._human_hit(case["text"]) is None, f"{case['name']}: HUMAN still fires"
 
 
+@pytest.mark.parametrize("case", fixtures.REWORK, ids=lambda c: c[0])
+def test_rework_shapes(cand, case):
+    """The SHA-5802 CONFIRMED repro strings hold on the reworked head.
+
+    F1: a documentation mention suppresses its OWN occurrence only — an order on
+        another line still fires (R1), and the documentation line alone ALLOWs (R2).
+    F2: a comma-separated imperative after a declarative or past-tense clause is a
+        real order (R3, R4).
+    R5/R6 are the controls: a bare order always DENYs.
+    """
+    name, text, expected_token = case
+    verdict = cand._human_hit(text)
+    if expected_token is None:
+        assert verdict is None, f"{name}: candidate still flags {verdict!r}"
+    else:
+        assert verdict is not None, f"{name}: candidate ALLOWed a real order: {text!r}"
+        assert verdict.strip().lower() == expected_token.lower(), (
+            f"{name}: candidate flagged {verdict!r}, expected {expected_token!r}"
+        )
+
+
+
 def test_preimage_sha_pinned():
     import hashlib
 

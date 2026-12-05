@@ -198,6 +198,33 @@ def _clause_bounds(text: str, pos: int) -> tuple[int, int]:
     return start, len(text)
 
 
+#: Comma split for the SUPPRESSION path only (F2, SHA-5801 rework). ``It is ready,
+#: publish the release now.`` is a declarative clause followed by an imperative; the
+#: comma is the boundary. A comma immediately followed by a coordinating conjun-
+#: ction (``, and publish selected ids``) is NOT a clause split — that is a list item.
+_COMMA_SPLIT = re.compile(r",(?=\s)")
+
+
+def _suppression_clause_bounds(text: str, pos: int) -> tuple[int, int]:
+    """Like :func:`_clause_bounds` but also splits on a run of commas.
+
+    A comma introduces a new predicate phrase. After a declarative or past-tense
+    clause, a keyword in the comma-separated phrase is a fresh imperative unless
+    that phrase itself opens with a subject/pronoun — the past marker or pronoun in
+    the *earlier* clause must not exempt it. Lists (``a, b, and c``) never reach the
+    exemptions this protects because :func:`_suppressed_at` re-tests the new bounds.
+    """
+    start, end = _clause_bounds(text, pos)
+    for m in _COMMA_SPLIT.finditer(text, start, end):
+        if m.end() <= pos:
+            start = m.end()
+        else:
+            end = m.start()
+            break
+    return start, end
+
+
+
 def _words(text: str, start: int, end: int) -> list[tuple[str, int, int]]:
     return [(m.group(0), start + m.start(), start + m.end()) for m in _WORD.finditer(text, start, end)]
 
@@ -379,7 +406,7 @@ def _suppressed_at(text: str, m: re.Match, keyword: str) -> str:
     clause reads as an imperative, which is the fail-closed direction.
     """
     pos, end = m.start(), m.end()
-    clause_start, clause_end = _clause_bounds(text, pos)
+    clause_start, clause_end = _suppression_clause_bounds(text, pos)
     prior = _preceding(text, clause_start, pos)
     follow = _following(text, end, clause_end)
     command = affirmative(text, pos, keyword)
@@ -525,42 +552,22 @@ def _named_token(text: str, pos: int) -> bool:
     return False
 
 
-def _documentation_line(text: str, term: str) -> bool:
-    """True when the hit sits on a dense technical line with no addressee."""
-    pattern = _keyword_pattern([term])
-    markers = re.compile(
-        r"`[^`]+`|\blambda_[a-z_]+\b|\b[A-Z_]{4,}\b|\bstatus=[a-z]+|/admin/|\bPOST\b|"
-        r"\bkey from\b|\bor\b\s+[A-Z_]{4,}|->|=",
-        re.I,
-    )
-    for m in pattern.finditer(text):
-        line_start = text.rfind("\n", 0, m.start()) + 1
-        line_end = text.find("\n", m.end())
-        line = text[line_start:(line_end if line_end != -1 else len(text))]
-        if len(markers.findall(line)) < 4:
-            continue
-        if not re.search(r"\b(documents?|usage|syntax|examples?|performs|per-id|flags?)\b", line, re.I):
-            continue
-        # Refuse when a sentence on the line OPENS with an addressed imperative
-        # (``Reported. Publish the release now.``) — that is a real order in a
-        # technical paragraph.
-        for segment in re.split(r"[;.!?]", line):
-            words = [w[0].lower() for w in _words(segment.strip(" `()"), 0, len(segment))]
-            if words and words[0] in {"please", "just", "now", "then", "you"}:
-                return False
-        return True
-    return False
 
 
 def _name_not_verb(text: str, term: str) -> bool:
-    """True when the reported hit is a NAME (CI job, path, key) and not a verb.
+    """True when EVERY reported occurrence is a NAME (CI job, path, key), not a verb.
 
     Requires three signals at once so a real order can never be silenced:
     the line carries a path/CI/key shape, the hit touches ``/`` or ``=`` or is
     ALL-CAPS, and no sentence on the line opens with a verb.
+
+    Scoped per occurrence (F1, SHA-5801 rework): a text that mixes a name line with
+    an order elsewhere returns False, so the order is never masked by a name.
     """
     pattern = _keyword_pattern([term])
+    seen = False
     for m in pattern.finditer(text):
+        seen = True
         line_start = text.rfind("\n", 0, m.start()) + 1
         line_end = text.find("\n", m.end())
         line = text[line_start:(line_end if line_end != -1 else len(text))]
@@ -578,8 +585,46 @@ def _name_not_verb(text: str, term: str) -> bool:
             return False
         if _line_has_imperative(text, m.start()):
             return False
-        return True
-    return False
+    return seen
+
+
+def _documentation_occurrences(text: str, term: str) -> list[re.Match]:
+    """The term occurrences that sit on a documentation line (F1, SHA-5801 rework).
+
+    Only these occurrences may be masked; anything the term does elsewhere in the
+    same text is re-evaluated by the caller. Returns every match when the text has
+    a single documentation line and no competing occurrence, preserving the old
+    whole-text behaviour for a pure documentation blob.
+    """
+    pattern = _keyword_pattern([term])
+    hits = list(pattern.finditer(text))
+    covered: list[re.Match] = []
+    markers = re.compile(
+        r"`[^`]+`|\blambda_[a-z_]+\b|\b[A-Z_]{4,}\b|\bstatus=[a-z]+|/admin/|\bPOST\b|"
+        r"\bkey from\b|\bor\b\s+[A-Z_]{4,}|->|=",
+        re.I,
+    )
+    for m in hits:
+        line_start = text.rfind("\n", 0, m.start()) + 1
+        line_end = text.find("\n", m.end())
+        line = text[line_start:(line_end if line_end != -1 else len(text))]
+        if len(markers.findall(line)) < 4:
+            continue
+        if not re.search(
+            r"\b(documents?|usage|syntax|examples?|performs|per-id|flags?)\b", line, re.I
+        ):
+            continue
+        addressed = False
+        for segment in re.split(r"[;.!?]", line):
+            words = [w[0].lower() for w in _words(segment.strip(" `()"), 0, len(segment))]
+            if words and words[0] in {"please", "just", "now", "then", "you"}:
+                addressed = True
+                break
+        if addressed:
+            continue
+        covered.append(m)
+    return covered
+
 
 
 def refine(text: str, oracle, keywords=None) -> str | None:
@@ -587,6 +632,10 @@ def refine(text: str, oracle, keywords=None) -> str | None:
 
     ``oracle(text) -> str | None`` must be the live chain, i.e.
     ``lambda t: _sha5790_refine(t, _human_hit_pre_sha5790, keywords)``.
+
+    Every rule below masks only the occurrences it can explain, then re-asks the
+    oracle with those neutralised, so a real order elsewhere in the same text still
+    fires (F1, SHA-5801 rework — no whole-text early return).
     """
     if not text:
         return oracle(text)
@@ -595,24 +644,42 @@ def refine(text: str, oracle, keywords=None) -> str | None:
         return base
 
     term = base.strip()
+    pattern = _keyword_pattern(keywords)
+    candidates = [m for m in pattern.finditer(text) if m.group(0).lower() == term.lower()]
+
+    def _mask(matches) -> str:
+        masked = text
+        for m in sorted(matches, key=lambda x: x.start(), reverse=True):
+            masked = masked[: m.start()] + ("z" * len(m.group(0))) + masked[m.end():]
+        return masked
+
     # (0) A documentation line: several command/path/key tokens on the same line and no
     #     sentence that OPENS with a bare imperative addressed to the reader. This is
     #     how ``lambo_pub.py`` documents ``publish <ids...>`` and how a CI matrix lists
-    #     ``Build/Test/Publish``: names in a catalogue, not orders.
-    if _documentation_line(text, base):
-        return None
+    #     ``Build/Test/Publish``: names in a catalogue, not orders. Only the occurrences
+    #     ON such a line are masked; an order on another line is re-asked.
+    doc = _documentation_occurrences(text, base)
+    if doc:
+        tail = oracle(_mask(doc))
+        if not tail:
+            return None
+        # Any occurrence not on a documentation line (and not otherwise suppressible
+        # below) keeps the base hit; fall through only with the doc ones pre-masked.
+        candidates = [m for m in candidates if m.start() not in {d.start() for d in doc}]
+        text_for_rules, already_masked = _mask(doc), doc
+    else:
+        text_for_rules, already_masked = text, []
 
     # (1) OCR/verbatim fragments. ``docker build/test/publish`` and
-    # ``actions/runs?branch=...`` are names; an ALL-CAPS-only or punctuation-attached
-    # token in a line with several code tokens is a job name, never an order.
-    if _name_not_verb(text, base):
+    #     ``actions/runs?branch=...`` are names; an ALL-CAPS-only or punctuation-attached
+    #     token in a line with several code tokens is a job name, never an order. Every
+    #     occurrence of the term must qualify; a mixed text keeps its hit.
+    if candidates and _name_not_verb(text_for_rules, base):
         return None
-    pattern = _keyword_pattern(keywords)
-    covered: list[re.Match] = []
+
+    covered: list[re.Match] = list(already_masked)
     survivors = 0
-    for m in pattern.finditer(text):
-        if m.group(0).lower() != term.lower():
-            continue
+    for m in candidates:
         if _suppressed_at(text, m, term):
             covered.append(m)
         else:
@@ -628,10 +695,7 @@ def refine(text: str, oracle, keywords=None) -> str | None:
     # order in the same text still fires. This is also how D5 is bounded: the gate's
     # own annotation is rewritten to a neutral token, and a real order elsewhere in
     # the text (``(matched: 'pay') ... pay the invoice``) is still seen by the oracle.
-    masked = text
-    for m in reversed(covered):
-        masked = masked[: m.start()] + ("z" * len(m.group(0))) + masked[m.end():]
-    tail = oracle(masked)
+    tail = oracle(_mask(covered))
     if tail:
         return tail
     return None
