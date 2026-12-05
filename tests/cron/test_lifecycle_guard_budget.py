@@ -127,6 +127,102 @@ def test_cumulative_text_budget_bounds_recursive_scan(monkeypatch, tmp_path):
 
 
 
+def test_remote_read_refusal_names_the_path_and_the_remediation(monkeypatch):
+    """A budget refusal must say WHICH read ran it out and what to do about it.
+
+    A bare counter ("remote reads at depth 1") is what sent the operator down a
+    four-hand-step reseal path: nothing in the message said the limit is a work
+    cap in this file rather than a lifecycle-command verdict (#SHA-5770).
+    """
+    monkeypatch.setattr(lifecycle_guard, "_MAX_LIFECYCLE_SCAN_REMOTE_READS", 1)
+
+    def remote(path: str):
+        return "echo ok\n"
+
+    unsafe, refusal = lifecycle_guard.scan_gateway_lifecycle(
+        "bash /remote/a.sh && bash /remote/b.sh", read_remote_script=remote,
+    )
+    assert unsafe is True
+    assert refusal is not None
+    assert "/remote/b.sh" in refusal
+    assert "_MAX_LIFECYCLE_SCAN_REMOTE_READS" in refusal
+    assert "not a gateway lifecycle command" in refusal
+
+
+def test_unexpanded_shell_token_that_cannot_resolve_is_never_read(tmp_path):
+    """A wrapper whose every reference is `"${CHECKS}/x.sh"` must not spend the
+    remote-read budget: the shell SUBSTITUTES that token at run time, so no file on
+    any backend can carry that literal name — enough such candidates refused the
+    wrapper outright, which is the sanctioned-reseal break in #SHA-5770.
+    """
+    reads: list[str] = []
+    lines = [f'bash "${{CHECKS}}/guard_{index:02d}.sh" --verify "$TARGET"' for index in range(70)]
+    wrapper = tmp_path / "reseal.sh"
+    wrapper.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    assert (
+        guard(f"bash {shlex.quote(str(wrapper))}", read_remote_script=lambda p: reads.append(p) or None)
+        is False
+    )
+    assert reads == []
+
+
+def test_remote_backend_resolves_a_literal_metacharacter_filename():
+    """A quoted `$` is a LITERAL filename, so a remote host may really hold that file.
+
+    The exists-aware skip is a LOCAL fact. With a backend reader the candidate must
+    still be resolved there: base read `/remote/weird$name.sh` and blocked, while a
+    blanket skip on `$`/`?`/`*` made it invisible on every non-local backend
+    (#SHA-5770).
+    """
+    reads: list[str] = []
+
+    def remote(path: str) -> str:
+        reads.append(path)
+        return "hermes gateway restart\n" if path.endswith("weird$name.sh") else "echo ok\n"
+
+    assert guard("bash /remote/weird$name.sh", read_remote_script=remote) is True
+    assert reads == ["/remote/weird$name.sh"]
+
+
+def test_shell_substitution_candidate_is_skipped_on_a_remote_backend():
+    """`${CHECKS}/x.sh` is substituted at run time, so no backend can open that name.
+
+    Substitution is the class skipped everywhere — that is what keeps a 70-reference
+    reseal wrapper inside the remote-read budget without dropping remote coverage
+    for filenames a backend could really hold (#SHA-5770).
+    """
+    reads: list[str] = []
+
+    assert guard(
+        "bash ${CHECKS}/x.sh", read_remote_script=lambda p: reads.append(p) or None,
+    ) is False
+    assert reads == []
+
+
+def test_real_file_with_a_shell_metacharacter_in_its_name_is_still_scanned(tmp_path):
+    """`bash './weird$name.sh'` really runs that literal file, so it is still a candidate.
+
+    The skip must be an exists-aware narrowing, not a blanket rule on `$`/`?`/`*`: a
+    blanket rule let a real script escape the lifecycle scan (#SHA-5770).
+    """
+    reads: list[str] = []
+
+    def remote(path: str) -> str:
+        reads.append(path)
+        return "hermes gateway restart\n" if path.endswith("weird$name.sh") else "echo ok\n"
+
+    (tmp_path / "weird$name.sh").write_text("hermes gateway restart\n", encoding="utf-8")
+    (tmp_path / "weird?name.sh").write_text("hermes gateway restart\n", encoding="utf-8")
+
+    assert guard(
+        "bash './weird$name.sh'", cwd=str(tmp_path), read_remote_script=remote,
+    ) is True
+    assert guard(
+        "bash './weird?name.sh'", cwd=str(tmp_path), read_remote_script=remote,
+    ) is True
+
+
 def test_remote_script_sanitizer_honours_remaining_budget():
     text, unsafe = lifecycle_guard._sanitize_remote_script_text(
         "echo ok\n", max_bytes=4

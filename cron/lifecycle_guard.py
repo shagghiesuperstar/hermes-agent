@@ -585,13 +585,34 @@ def lifecycle_scan_root_within_budget(text: str) -> bool:
         return False
 
 
-def _budget_exhausted(budget: _LifecycleScanBudget, what: str, depth: int) -> bool:
+_SCAN_CAP_FOR_KIND = {
+    "remote reads": "_MAX_LIFECYCLE_SCAN_REMOTE_READS",
+    "paths": "_MAX_LIFECYCLE_SCAN_PATHS",
+    "text": "_MAX_LIFECYCLE_SCAN_BYTES, _MAX_LIFECYCLE_SCAN_LINES or _MAX_LIFECYCLE_SCAN_LINE_BYTES",
+}
+
+
+def _budget_exhausted(
+    budget: _LifecycleScanBudget, what: str, depth: int, path: Optional[Path] = None,
+) -> bool:
+    """Fail closed on an exhausted walk budget, naming *path* and the remediation.
+
+    A bare counter ("remote reads at depth 1") tells the operator and the model nothing about which
+    read ran it out or what to do next, so a legitimate command gets reworded and retried until the
+    session gives up and the sanctioned wrapper is hand-run instead (#SHA-5770).
+    """
+    where = f" while reading `{path}`" if path is not None else ""
+    cap = _SCAN_CAP_FOR_KIND.get(what, "_MAX_LIFECYCLE_SCAN_*")
     logger.warning(
-        "lifecycle guard scan budget exhausted (%s at depth %d); "
-        "failing closed — see _MAX_LIFECYCLE_SCAN_* in cron/lifecycle_guard.py",
-        what, depth,
+        "lifecycle guard scan budget exhausted (%s at depth %d)%s; "
+        "failing closed — raise %s in cron/lifecycle_guard.py for this walk",
+        what, depth, where, cap,
     )
-    budget.refusal = f"the scan budget was exhausted ({what} at depth {depth})"
+    budget.refusal = (
+        f"the scan budget was exhausted ({what} at depth {depth}){where}. This is a work limit "
+        f"inside cron/lifecycle_guard.py, not a gateway lifecycle command: raise {cap} for this "
+        "walk, or run the same script from a shell outside the gateway process"
+    )
     return True
 
 
@@ -1092,8 +1113,55 @@ def _expand_candidate_path(candidate: str) -> Optional[Path]:
         return None
 
 
-def _resolved_or_nothing(candidate: str, cwd: Optional[str]) -> Iterator[Path]:
-    """Yield *candidate* anchored on *cwd* (or the process cwd) when it is a real path."""
+# Shell constructs this walk cannot expand and that therefore cannot name a file on ANY backend: the
+# shell substitutes `${VAR}`, `$(cmd)` and a backtick command at run time, so the literal token names
+# nothing a script can live at — reading it is a guaranteed miss, and on a backend each miss is a
+# network roundtrip charged to the walk budget (#SHA-5770). Substitution is skipped on every backend.
+_SHELL_SUBSTITUTION_MARKERS = ("${", "$(", "`")
+
+# Characters the shell MAY expand but that can also sit in a REAL filename: `bash './weird$name.sh'`
+# runs that literal file, and a quoted `'./weird*name.sh'` is a literal name too. These are never
+# skipped blindly — on this filesystem a missing literal path is a guaranteed miss, while on a REMOTE
+# backend existence is only knowable by asking the backend, which is what the reader does. So a
+# literal-metachar candidate is skipped only when this filesystem proves it missing AND no backend
+# reader can answer for a different one (#SHA-5770).
+_LITERAL_METACHAR_CHARS = ("$", "`", "*", "?")
+
+
+def _carries_shell_substitution(candidate: str) -> bool:
+    """True when the shell substitutes *candidate* at run time, so it cannot name a file."""
+    return any(marker in candidate for marker in _SHELL_SUBSTITUTION_MARKERS)
+
+
+def _is_unresolvable_metachar_candidate(candidate: str, path: Path, *, remote_reads: bool) -> bool:
+    """True when *candidate* is a guaranteed miss with nothing left to scan.
+
+    A substitution token names no file on any backend. A literal metachar can name a real file, so it
+    is skipped only when this filesystem proves the literal path missing and no backend reader exists
+    to answer for a filesystem this process cannot see.
+    """
+    if _carries_shell_substitution(candidate):
+        return True
+    if not any(char in candidate for char in _LITERAL_METACHAR_CHARS):
+        return False
+    if remote_reads:
+        return False
+    try:
+        return not path.is_file()
+    except (OSError, ValueError):
+        return True
+
+
+def _resolved_or_nothing(
+    candidate: str, cwd: Optional[str], *, remote_reads: bool = False
+) -> Iterator[Path]:
+    """Yield *candidate* anchored on *cwd* (or the process cwd) when it is a real path.
+
+    A candidate carrying unexpanded shell SUBSTITUTION is always skipped: no backend can open it. A
+    candidate carrying a literal metacharacter is skipped only when this filesystem proves the
+    literal file missing and *remote_reads* is False — a real file with that literal name is a script
+    bash executes, and only the backend can say whether it exists there (#SHA-5770).
+    """
     path = _expand_candidate_path(candidate)
     if path is None:
         return
@@ -1103,6 +1171,8 @@ def _resolved_or_nothing(candidate: str, cwd: Optional[str]) -> Iterator[Path]:
         except OSError:
             # Path.cwd() can raise when the process cwd was deleted.
             return
+    if _is_unresolvable_metachar_candidate(candidate, path, remote_reads=remote_reads):
+        return
     yield path
 
 
@@ -1148,7 +1218,9 @@ def _iter_option_values(segment: list[str], start: int, option: str) -> Iterator
             yield token[len(prefix):]
 
 
-def _references_at(segment: list[str], index: int, cwd: Optional[str]) -> Iterator[Path]:
+def _references_at(
+    segment: list[str], index: int, cwd: Optional[str], *, remote_reads: bool = False
+) -> Iterator[Path]:
     """Yield the scripts the token at *index* executes, if any."""
     if index >= len(segment):
         return
@@ -1157,7 +1229,7 @@ def _references_at(segment: list[str], index: int, cwd: Optional[str]) -> Iterat
 
     if executable_name in {".", "source"}:
         if len(segment) > index + 1:
-            yield from _resolved_or_nothing(segment[index + 1], cwd)
+            yield from _resolved_or_nothing(segment[index + 1], cwd, remote_reads=remote_reads)
         return
 
     if executable_name in _SHELL_EXECUTABLES:
@@ -1178,16 +1250,18 @@ def _references_at(segment: list[str], index: int, cwd: Optional[str]) -> Iterat
                 continue
             break
         if arg_index < len(arguments) and arguments[arg_index] not in _SHELL_COMMAND_FLAGS:
-            yield from _resolved_or_nothing(arguments[arg_index], cwd)
+            yield from _resolved_or_nothing(arguments[arg_index], cwd, remote_reads=remote_reads)
         return
 
     # A bare "/" is pathlib's division operator in Python sources, not an executable; resolving it
     # hits the filesystem root and fails the regular-file check, hard-blocking innocent .py scripts.
     if executable.strip("/") and ("/" in executable or executable.endswith((".sh", ".bash", ".zsh"))):
-        yield from _resolved_or_nothing(executable, cwd)
+        yield from _resolved_or_nothing(executable, cwd, remote_reads=remote_reads)
 
 
-def _iter_referenced_shell_scripts(command: str, *, cwd: Optional[str] = None) -> Iterator[Path]:
+def _iter_referenced_shell_scripts(
+    command: str, *, cwd: Optional[str] = None, remote_reads: bool = False
+) -> Iterator[Path]:
     """Yield scripts executed directly or through a POSIX shell. Each segment is read at the
     original token AND at the peeled wrapper target — additive on purpose: peeling must never REMOVE
     a reference (a local ``./timeout`` is a script, not the coreutils wrapper)."""
@@ -1195,10 +1269,10 @@ def _iter_referenced_shell_scripts(command: str, *, cwd: Optional[str] = None) -
         index = _command_token_index(segment)
         if index is None:
             continue
-        yield from _references_at(segment, index, cwd)
+        yield from _references_at(segment, index, cwd, remote_reads=remote_reads)
         peeled = _peel_transparent_prefixes(segment, index)
         if peeled != index:
-            yield from _references_at(segment, peeled, cwd)
+            yield from _references_at(segment, peeled, cwd, remote_reads=remote_reads)
 
 
 def _iter_shell_command_payloads(command: str) -> Iterator[str]:
@@ -1247,6 +1321,7 @@ def _heredoc_write_targets(unit: str) -> Iterator[str]:
 
 def _collect_heredoc_written_scripts(
     command: str, cwd: Optional[str], written: Optional[dict[Path, list[str]]],
+    *, remote_reads: bool = False,
 ) -> dict[Path, list[str]]:
     """Add every body a heredoc in *command* writes to a path to *written*. The file does not exist
     yet when the guard runs, so a later ``bash P`` / ``systemd-run P`` can only be scanned through
@@ -1257,20 +1332,29 @@ def _collect_heredoc_written_scripts(
     written = {} if written is None else written
     for unit, body in iter_heredoc_bodies(command):
         for target in _heredoc_write_targets(unit):
-            for path in _resolved_or_nothing(target, cwd):
+            for path in _resolved_or_nothing(target, cwd, remote_reads=remote_reads):
                 bodies = written.setdefault(_resolve_lenient(path), [])
                 if body not in bodies:
                     bodies.append(body)
     return written
 
 
-def _walk_candidates(command: str, walk_command: str, cwd: Optional[str], executed: bool) -> list[tuple[Path, bool]]:
+def _walk_candidates(
+    command: str, walk_command: str, cwd: Optional[str], executed: bool,
+    *, remote_reads: bool = False,
+) -> list[tuple[Path, bool]]:
     """Referenced-script candidates: executed-view paths first, then paths only mentioned in masked
     bodies. A heredoc body written to a candidate path is that script's text (see the walk); a body
     that is only written stays documentation (#88336)."""
-    candidates = [(path, executed) for path in _iter_referenced_shell_scripts(walk_command, cwd=cwd)]
+    candidates = [
+        (path, executed)
+        for path in _iter_referenced_shell_scripts(walk_command, cwd=cwd, remote_reads=remote_reads)
+    ]
     if walk_command != command:
-        candidates += [(path, False) for path in _iter_referenced_shell_scripts(command, cwd=cwd)]
+        candidates += [
+            (path, False)
+            for path in _iter_referenced_shell_scripts(command, cwd=cwd, remote_reads=remote_reads)
+        ]
     return candidates
 
 
@@ -1446,7 +1530,9 @@ def _contains_unsafe_gateway_action(
     if not budget.charge_text(command, written_body=not charge):
         return _budget_exhausted(budget, "text", depth) if executed else False
     # Before the PID check: a kill payload it rescans (`sh -c 'bash P'`) resolves P to its written body.
-    written = _collect_heredoc_written_scripts(command, cwd, written)
+    written = _collect_heredoc_written_scripts(
+        command, cwd, written, remote_reads=read_remote_script is not None
+    )
 
     def recurse(text: str, cwd: Optional[str], executed: bool, charge: bool = True) -> bool:
         return _contains_unsafe_gateway_action(
@@ -1482,7 +1568,9 @@ def _contains_unsafe_gateway_action(
     # `/x/restart.sh` to os.system() executes it. Only the fail-closed verdicts (cloud placeholder,
     # oversized/binary, budget) stay restricted to the executed view — a mere data mention must not
     # trip them. Executed candidates come first so a mention never starves a real script's budget.
-    for script_path, candidate_executed in _walk_candidates(command, walk_command, cwd, executed):
+    for script_path, candidate_executed in _walk_candidates(
+        command, walk_command, cwd, executed, remote_reads=read_remote_script is not None
+    ):
         if _scan_written_bodies(written.pop(_resolve_lenient(script_path), []), recurse, cwd, candidate_executed):
             return True
         # Do not touch a FileProvider path even to discover whether the file is hydrated.
@@ -1499,7 +1587,7 @@ def _contains_unsafe_gateway_action(
             continue
         if not budget.charge_path():
             if candidate_executed:
-                return _budget_exhausted(budget, "paths", depth)
+                return _budget_exhausted(budget, "paths", depth, script_path)
             break  # remaining candidates are all mentions
         visited.add(resolved)
         # Never read more than the walk can still afford to tokenize; a file larger than the
@@ -1514,7 +1602,7 @@ def _contains_unsafe_gateway_action(
             # local read — sanitize identically (binary skip + size fail-closed).
             if not budget.charge_remote_read():
                 if candidate_executed:
-                    return _budget_exhausted(budget, "remote reads", depth)
+                    return _budget_exhausted(budget, "remote reads", depth, script_path)
                 break
             script_text, unsafe = _sanitize_remote_script_text(
                 read_remote_script(str(script_path)), max_bytes=budget.bytes_remaining

@@ -617,13 +617,22 @@ def gateway_lifecycle_block(
         mounted_host=getattr(env, "host_cwd", None),
         env=env,
     )
+    # A local backend IS this filesystem: `_read_script_for_guard`'s host read has already covered
+    # every path the walk can name, so the `env.execute('head -c …')` fallback can only re-ask the
+    # same filesystem — one subprocess per unresolvable candidate token, each charged a "remote
+    # read" until the 64-read cap refused the sanctioned reseal wrapper outright (#SHA-5770). That
+    # fallback exists for backends that are NOT this host.
+    remote_reader = (
+        None if env_type == "local"
+        else (lambda p: _read_script_for_guard(env, guard_cwd, p, _MAX_REFERENCED_SCRIPT_BYTES))
+    )
     unsafe, refusal = scan_gateway_lifecycle(
         command,
         cwd=guard_cwd,
         # Local backend only: the command shares this process's PID namespace, and the probe above
         # proved this process IS the supervised gateway (#149944).
         gateway_pid=os.getpid() if env_type == "local" else None,
-        read_remote_script=lambda p: _read_script_for_guard(env, guard_cwd, p, _MAX_REFERENCED_SCRIPT_BYTES),
+        read_remote_script=remote_reader,
     )
     if unsafe and refusal:
         # Not a lifecycle command: a script the command EXECUTES could not be scanned (budget,
