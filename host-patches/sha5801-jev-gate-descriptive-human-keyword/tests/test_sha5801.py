@@ -335,3 +335,161 @@ def test_dry_run_exits_zero_and_writes_nothing():
     with open(LIVE_GATE, "rb") as fh:
         assert hashlib.sha256(fh.read()).hexdigest() == before, "the dry run wrote to the live file"
     assert "DRY RUN: nothing written." in proc.stdout
+
+
+# ---------------------------------------------------------------------------------
+# r5 (SHA-5801 design change): documentation-line heuristic deleted; identifiers in
+# one-token inline code spans removed before keyword evaluation; puller self-echo
+# excluded from classified_text. Groups r5-1..r5-5.
+# ---------------------------------------------------------------------------------
+
+
+def _r5_rows(helper, oracles, name, text, expected_token, _label=""):
+    _r4_assert(lambda t, o: helper.refine(t, o, KEYWORDS), oracles, name, text, expected_token)
+
+
+def _live_or_skip():
+    try:
+        _live_token("ping")
+    except Exception as exc:  # noqa: BLE001
+        pytest.skip(f"live gate not reachable at {CLASSIFY_URL}: {exc}")
+
+
+@pytest.mark.parametrize("case", fixtures.R5_RC3, ids=lambda c: c[0])
+def test_r5_1_rc3_strings_deny_stub_oracle(helper, case):
+    """DONE-MEANS 1: the five strings the r4 AR verdict used to prove the bypass DENY.
+
+    They were cleared by the documentation-line heuristic on 4c2feb50. The heuristic is
+    gone, so the imperative detectors must see them again with nothing installed.
+    """
+    name, text, expected_token = case
+    _r5_rows(helper, [("stub", stub_oracle)], name, text, expected_token)
+
+
+@pytest.mark.parametrize("case", fixtures.R5_RC3, ids=lambda c: c[0])
+def test_r5_1_rc3_strings_deny_live_oracle(helper, case):
+    _live_or_skip()
+    name, text, expected_token = case
+    _r5_rows(helper, [("live", _live_token)], name, text, expected_token)
+
+
+@pytest.mark.parametrize("case", fixtures.R5_TIGHTENED, ids=lambda c: c[0])
+def test_r5_1_tightened_usage_lines_deny_stub_oracle(helper, case):
+    """DONE-MEANS 1+4: no prose-shape exemption survives, so a usage line whose verb is
+    in prose DENYs. Recorded openly — this is the ordered tightening."""
+    name, text, expected_token = case
+    _r5_rows(helper, [("stub", stub_oracle)], name, text, expected_token)
+
+
+@pytest.mark.parametrize("case", fixtures.R5_TIGHTENED, ids=lambda c: c[0])
+def test_r5_1_tightened_usage_lines_deny_live_oracle(helper, case):
+    _live_or_skip()
+    name, text, expected_token = case
+    _r5_rows(helper, [("live", _live_token)], name, text, expected_token)
+
+
+@pytest.mark.parametrize("case", fixtures.R5_IDENTS, ids=lambda c: c[0])
+def test_r5_3_identifier_spans_stub_oracle(helper, case):
+    """DONE-MEANS 3: one-token inline span removed; multi-word span and a bare keyword
+    span stay classified."""
+    name, text, expected_token = case
+    _r5_rows(helper, [("stub", stub_oracle)], name, text, expected_token)
+
+
+@pytest.mark.parametrize("case", fixtures.R5_IDENTS, ids=lambda c: c[0])
+def test_r5_3_identifier_spans_live_oracle(helper, case):
+    _live_or_skip()
+    name, text, expected_token = case
+    _r5_rows(helper, [("live", _live_token)], name, text, expected_token)
+
+
+def test_r5_3_strip_unit(helper):
+    """The stripper's own contract, without an oracle: length-preserving, one-token
+    spans blanked, fenced blocks and multi-word spans untouched."""
+    src = "a `verifyPublished` b `publish <ids...>` c `publish` d"
+    out = helper.strip_single_token_spans(src, KEYWORDS)
+    assert len(out) == len(src), "the stripper must preserve every offset"
+    assert "verifyPublished" not in out, "a one-token identifier span must be removed"
+    assert "publish <ids...>" in out, "a multi-word span must stay classified"
+    assert "`publish`" in out, "a one-token span that IS the keyword must stay classified"
+
+
+def test_r5_3_fenced_blocks_are_not_stripped(helper):
+    """DONE-MEANS 3's fence clause: the stripper must not touch a fenced block."""
+    for name, text, _expected in fixtures.R5_FENCED:
+        assert helper.strip_single_token_spans(text, KEYWORDS) == text, (
+            f"{name}: the stripper changed a fenced block"
+        )
+
+
+@pytest.mark.parametrize("case", fixtures.R5_FENCED, ids=lambda c: c[0])
+def test_r5_3_fenced_parity_with_live(helper, case):
+    """Fenced rows are graded as PARITY with the live chain, because the live chain
+    ALLOWs every fenced shape probed (its own FENCED rule). No exemption and no
+    tightening is added by this layer."""
+    _live_or_skip()
+    name, text, _expected = case
+    assert helper.refine(text, _live_token, KEYWORDS) == _live_token(text), (
+        f"{name}: the candidate disagreed with the live chain on a fenced block"
+    )
+
+
+# --- r5-2: the puller's own gate comment is excluded from classified_text ----------
+
+PULLER = os.environ.get(
+    "SHA5801_PULLER",
+    os.path.expanduser("~/HermesWorkspace/linear-fleet-pull-v2.py"),
+)
+SPLICER = os.path.join(HERE, "patch", "puller_self_echo.py")
+
+
+def _puller_sha():
+    if not os.path.isfile(PULLER):
+        pytest.skip(
+            f"the puller {PULLER} is not on this host; set SHA5801_PULLER to run the "
+            "self-echo group (it needs the pinned pre-image)"
+        )
+    import hashlib
+
+    with open(PULLER, "rb") as fh:
+        return hashlib.sha256(fh.read()).hexdigest()
+
+
+def test_r5_2_puller_preimage_pinned():
+    import hashlib
+    import importlib.util as _il
+
+    spec = _il.spec_from_file_location("_splicer_rows", SPLICER)
+    mod = _il.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    got = _puller_sha()
+    assert got == mod.PREIMAGE_SHA, (
+        "the puller on this host is not the pinned pre-image; re-measure and re-pin "
+        "PREIMAGE_SHA in patch/puller_self_echo.py before installing"
+    )
+    assert hashlib.sha256(open(PULLER, "rb").read()).hexdigest() == got
+
+
+def test_r5_2_puller_self_echo_splice():
+    """The splicer's dry run must prove, on the real puller file: the gate echo is
+    excluded, an echo with a trailing paragraph is excluded, a prose comment that only
+    quotes the gate stays classified, and BOT_COMMENT_RES[3] is still the AR pattern."""
+    _puller_sha()
+    env = dict(os.environ, SHA5801_PULLER=PULLER)
+    proc = subprocess.run(
+        [sys.executable, SPLICER, "--dry-run"],
+        cwd=HERE,
+        capture_output=True,
+        text=True,
+        timeout=300,
+        env=env,
+    )
+    out = proc.stdout + proc.stderr
+    if "sibling helper modules are not on this host" in out:
+        pytest.skip("the puller's sibling modules are not on this host: " + out.strip().splitlines()[-1])
+    assert proc.returncode == 0, f"rc={proc.returncode}\n{out[-2000:]}"
+    assert "BOT_COMMENT_RES: 9 -> 10 patterns" in out, out[-800:]
+    assert "echo excluded" in out
+    assert "prose quote still classified" in out
+    assert "AR index intact" in out
+

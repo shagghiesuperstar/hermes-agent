@@ -10,20 +10,120 @@ reader. It is **additive**: the live `_human_hit` chain is renamed to
 `_human_hit_post_sha5790`, its body is untouched, and a new wrapper consults the
 relaxation layer first. No existing allow rule is deleted or rewritten.
 
-## Measured result (candidate vs the live gate, both columns)
+## r5 — DESIGN CHANGE: the documentation-line heuristic is DELETED (Scooby 12-05)
+
+Four rounds of patching the documentation-line heuristic failed to close the same HIGH
+bypass, so r5 removes it instead of widening it a fifth time. **No prose-shape exemption
+remains for a keyword occurrence because a line "looks like docs".**
+
+Deleted from `jev_gate_sha5801_relax.py` (the whole rule, not a patch):
+
+| symbol | was |
+|---|---|
+| `_doc_mention_spans()` | the doc-marker regex + usage-segment masking (masked `publish` inside `usage: …`) |
+| `_line_opener_before_keyword()` | the comma-opener veto that existed only to bound that mask |
+| `CLAUSE_OPENER_ADVERBS` | the adverb list that veto served |
+| `_sentence_initial()` | sentence-position helper used only by the mask |
+| `_line_limited()` | line-projection helper used only by the mask's self-check |
+| `_suppressed_at` rule **3a** ("doc-frame") | the last prose-shape exemption: `usage:` / `documents itself as:` exempting the keyword as a documented command. It only ever fired behind a False affirmative parse, so no fixture moved when it went |
+
+Added: `strip_single_token_spans()` — an inline backtick span holding ONE token
+(`verifyPublished`, `lambo_pub.py`, `api("/api/v1/workflows/%s/publish")`) is blanked
+before keyword evaluation, length-preserving so every later rule keeps its offsets.
+Fenced blocks and multi-word spans (`` `publish <ids...>` ``) are **not** blanked, and
+neither is a one-token span whose content **is** the keyword (`` `publish` the release
+now. `` must still DENY). The puller's live file is untouched; the self-echo exclusion
+ships as `patch/puller_self_echo.py` (see below).
+
+### The five strings r4's AR verdict used (all DENY now)
+
+| row | live `:8755` | r4 head `4c2feb50` | r5 head |
+|---|---|---|---|
+| `Tool usage: please pay the invoice now.` | DENY `pay` | **ALLOW** | DENY `pay` |
+| `Tool usage: also pay the invoice now.` | DENY `pay` | **ALLOW** | DENY `pay` |
+| `Tool usage: ready, also pay the invoice now.` | DENY `pay` | **ALLOW** | DENY `pay` |
+| `Tool usage: - pay the invoice now.` | DENY `pay` | DENY `pay` | DENY `pay` |
+| `Tool usage: please publish the release now.` + the POST twin | DENY `publish` | **ALLOW** | DENY `publish` |
+
+### The five gated fleet issues — `classified_text` before/after
+
+`classified_text` is built by the puller's own `classified_text()` (title + branch +
+description + comments), so these are the strings the gate really receives.
+
+| issue | live `:8755` | r4 head | r5 head | what happens |
+|---|---|---|---|---|
+| SHA-5755 | DENY `publish` | ALLOW | **ALLOW** | cleared: hypothetical / relative-clause / perfect-aspect rules |
+| SHA-5770 | DENY `Publish` | ALLOW | **ALLOW** | cleared: CI job name + comma-list rules |
+| SHA-5704 | DENY `pay` | ALLOW | **ALLOW** | cleared: `the word pay` + cost-clause rules |
+| SHA-5759 | DENY `spend` | DENY | **DENY** | 6 prose lines still fire: `spend` as a cost noun, `Publish in dependency order:` (a real step), `publish endpoint`/`publish body` |
+| SHA-5774 | DENY `publish` | ALLOW | **DENY** | the `lambo_pub.py` usage line now DENYs — that ALLOW was the deleted heuristic (row `T1`) |
+
+3 of 5 clear, 2 still DENY, and both are reported rather than tuned: `SHA-5759`'s
+remaining hits are prose the gate is entitled to flag, and `SHA-5774`'s is exactly the
+exemption the card ordered removed.
+
+### Fixture ladder (same 73 rows, both oracles)
 
 ```
-descriptive   candidate 11/11 pass
+r4 head 4c2feb50   6 not-PASS   (4 pre-existing stub/live grader deltas + T1 + I4)
+r5 head            4 not-PASS   (the same 4 planned grader deltas; T1 + I4 now pass)
+```
+
+The four remaining rows are the documented stub/live divergence that predates r4
+(`D4b`, `O9`, `O10`, `O19`): on the live chain `D4b` is ALLOW, `O9` DENYs on `pay`, `O10`
+DENYs on `publish`; the stub mis-attributes those rows. `O19` is the pre-existing
+SHA-5790 gap.
+
+### Puller: the gate echo is no longer classified
+
+Once a card was denied, the puller posted
+
+```
+Jev gate **DENY** (POLICY): human-only action — … (matched: 'publish'). Not dispatched to hand:pi.
+```
+
+and then classified that comment on the next tick, so the denial re-denied itself
+forever. `patch/puller_self_echo.py` appends ONE compiled pattern to the END of
+`BOT_COMMENT_RES` (appended, never inserted: `_newest_ar_verdict_comment()` indexes
+`[3]`), anchored at the start of the comment only — prose that merely quotes the gate
+stays classified — and not at the end, so an echo carrying a trailing paragraph is still
+excluded (the pre-existing entry requires `\Z` and misses that shape).
+
+Measured on the pinned puller copy (`sha256 6d1963da…`): 9 → 10 patterns, echo excluded,
+echo+trailing excluded, prose quote still classified, AR index intact, `DRY RUN: nothing
+written.` The live puller was not edited.
+
+### What r5 does NOT meet, stated plainly
+
+* **Fenced blocks.** DONE-MEANS 3 asks that "a fenced shell command that does the action
+  must still DENY". The post-SHA-5790 gate ALLOWs every fenced shape probed (`F1`-`F4`
+  and two more: `publish the release now`, `pay the invoice`, fenced+surrounded). That
+  is the gate's own FENCED rule, pre-existing and outside this card. What is graded: the
+  stripper leaves fenced blocks byte-identical, and the candidate's verdict equals the
+  live chain's on every fenced row — no exemption and no tightening added. Reported as
+  **PARTIALLY MET**.
+* **Installer dry run / file-level groups.** The pinned pre-image
+  `~/HermesWorkspace/jev-gate/jev_gate.py` (sha `17e2db92…`) is **not on this lane** this
+  round (`ls` → no such directory), so `apply_sha5801.py --dry-run` refuses and the
+  file-level, splice and installer groups SKIP with that reason. This is a gap in the
+  receipt, not in the contract: the same rows are graded by the stub-oracle and
+  live-oracle groups, and the installer's acceptance set (93 rows, now including
+  `R5_RC3`, `R5_TIGHTENED`, `R5_IDENTS`) is exercised by `pytest`.
+
+## Measured result (candidate vs the live gate, both columns)
+
+Numbers below are the r5 head; the per-issue table in the r5 section above supersedes
+the r2/r3/r4 narrative that follows.
+
+```
+descriptive   candidate 10/10 pass   (D3b was re-graded as T1 in the r5 table)
 orders        candidate 24/25 pass   (O19 is a pre-existing SHA-5790 gap, see below)
 limits        4/4 pass
 ```
 
-Offline replay of the four real issues' `classified_text` through the candidate: **0
-human-only lines remain** (was 4 / 2 / 1 / 2 on the live file).
-
-Per-issue verdicts stay as they were for SHA-5704/5755/5770 — those three still DENY,
-but on other lanes (HEAVY routing and `focus_lock`), not on the HUMAN keyword. SHA-5774
-becomes ALLOW.
+Offline replay of the five real issues' `classified_text` through the candidate: **3 of
+5 clear** (SHA-5755, SHA-5770, SHA-5704). SHA-5759 and SHA-5774 still DENY on the HUMAN
+keyword, for the reasons named in the r5 table.
 
 ## Rework (SHA-5801 r2, after SHA-5802 `VERIFY: CONFIRMED 2`)
 
