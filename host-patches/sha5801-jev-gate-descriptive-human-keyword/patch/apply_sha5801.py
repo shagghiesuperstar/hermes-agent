@@ -381,6 +381,12 @@ def acceptance_rows():
         # install, not just fail a unit test. ``None`` means "must be ALLOWed".
         for _name, text, expect_token in mod.REWORK:
             rows.append((text, expect_token is not None))
+        # r4: the two CONFIRMED findings are installer acceptance rows too. A helper that
+        # lets a documentation mention silence a same-line order (F1) or that loses the
+        # comma-imperative split (F2) must refuse to install, not merely fail pytest.
+        for group in ("R4_F1", "R4_F2"):
+            for _name, text, expect_token in getattr(mod, group):
+                rows.append((text, expect_token is not None))
     return rows
 
 

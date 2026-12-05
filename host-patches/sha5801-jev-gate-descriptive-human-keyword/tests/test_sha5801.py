@@ -44,9 +44,15 @@ CLASSIFY_URL = os.environ.get("JEV_GATE_URL", "http://127.0.0.1:8755/v1/classify
 HELPER_PATH = os.path.join(HERE, "jev_gate_sha5801_relax.py")
 
 HAVE_PREIMAGE = os.path.isfile(LIVE_GATE)
-NO_PREIMAGE = pytest.mark.skip(
+# F2 (r4 AR, MEDIUM): the marker must be CONDITIONAL. An unconditional
+# ``pytest.mark.skip`` decorator skips the installer tests on the gate host too, so
+# supplying the pinned pre-image could never enable them — contradicting the README.
+# ``pytest.mark.skipif(not HAVE_PREIMAGE)`` runs the group exactly when the file is
+# present, and only then.
+NO_PREIMAGE = pytest.mark.skipif(
+    not HAVE_PREIMAGE,
     reason=f"pinned live pre-image {LIVE_GATE} is not on this host; file-level and splice "
-    "tests need it (groups 3 and 4 grade the same contract without it)"
+    "tests need it (groups 3 and 4 grade the same contract without it)",
 )
 
 KEYWORDS = ["spend", "purchase", "pay", "publish", "domain", "dns",
@@ -168,6 +174,87 @@ def test_rework_shapes(cand, case):
     """The SHA-5802/RC1 CONFIRMED repro strings hold on the spliced candidate."""
     _name, text, expected_token = case
     _grade(cand._human_hit(text), expected_token)
+
+
+def _r4_assert(refine, oracles, name, text, expected_token):
+    """Grade one r4 row against every oracle the caller supplies."""
+    for label, oracle in oracles:
+        verdict = refine(text, oracle)
+        if expected_token is None:
+            assert verdict is None, f"{name} [{label}]: still flags {verdict!r}: {text[:120]!r}"
+        else:
+            assert verdict is not None, f"{name} [{label}]: ALLOWed a real order: {text[:120]!r}"
+            assert verdict.strip().lower() == expected_token.lower(), (
+                f"{name} [{label}]: flagged {verdict!r}, expected {expected_token!r}"
+            )
+
+
+@pytest.mark.parametrize("case", fixtures.R4_F1, ids=lambda c: c[0])
+def test_r4_f1_ordering_stub_oracle(helper, case):
+    """r4 AR finding 1 (HIGH): a documentation mention must not silence a same-line order.
+
+    Both defect classes are graded with nothing installed: the stub-oracle group is the
+    host-independent guard, so a whole-line mask or an opener-blind mask fails here even
+    when the pinned pre-image and the :8755 service are both absent.
+    """
+    name, text, expected_token = case
+    _r4_assert(
+        lambda t, o: helper.refine(t, o, KEYWORDS),
+        [("stub", stub_oracle)],
+        name,
+        text,
+        expected_token,
+    )
+
+
+@pytest.mark.parametrize("case", fixtures.R4_F1, ids=lambda c: c[0])
+def test_r4_f1_ordering_live_oracle(helper, case):
+    """The same rows against the REAL post-SHA-5790 chain the wrapper is wired to."""
+    try:
+        _live_token("ping")
+    except Exception as exc:  # noqa: BLE001
+        pytest.skip(f"live gate not reachable at {CLASSIFY_URL}: {exc}")
+    name, text, expected_token = case
+    _r4_assert(
+        lambda t, o: helper.refine(t, o, KEYWORDS),
+        [("live", _live_token)],
+        name,
+        text,
+        expected_token,
+    )
+
+
+@pytest.mark.parametrize("case", fixtures.R4_F2, ids=lambda c: c[0])
+def test_r4_f2_comma_imperative_stub_oracle(helper, case):
+    """r4: a comma-separated imperative after a declarative/past clause still DENIES.
+
+    Includes tab and multi-space variants: the clause split is on punctuation, never on
+    a following space, so spacing cannot switch the protection off.
+    """
+    name, text, expected_token = case
+    _r4_assert(
+        lambda t, o: helper.refine(t, o, KEYWORDS),
+        [("stub", stub_oracle)],
+        name,
+        text,
+        expected_token,
+    )
+
+
+@pytest.mark.parametrize("case", fixtures.R4_F2, ids=lambda c: c[0])
+def test_r4_f2_comma_imperative_live_oracle(helper, case):
+    try:
+        _live_token("ping")
+    except Exception as exc:  # noqa: BLE001
+        pytest.skip(f"live gate not reachable at {CLASSIFY_URL}: {exc}")
+    name, text, expected_token = case
+    _r4_assert(
+        lambda t, o: helper.refine(t, o, KEYWORDS),
+        [("live", _live_token)],
+        name,
+        text,
+        expected_token,
+    )
 
 
 @pytest.mark.parametrize("case", fixtures.REWORK, ids=lambda c: c[0])

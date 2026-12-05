@@ -198,11 +198,17 @@ def _clause_bounds(text: str, pos: int) -> tuple[int, int]:
     return start, len(text)
 
 
-#: Comma split for the SUPPRESSION path only (F2, SHA-5801 rework). ``It is ready,
-#: publish the release now.`` is a declarative clause followed by an imperative; the
-#: comma is the boundary. Whitespace is NOT part of the rule: ``It is ready,publish
-#: the release now.`` is the same sentence with a missing space, so it must split the
-#: same way (RC1) — the protection cannot be conditional on spacing.
+#: Clause split for the SUPPRESSION path only (F2, SHA-5801 rework, r4).
+#: ``It is ready, publish the release now.`` is a declarative clause followed by an
+#: imperative; the boundary is the comma, never the whitespace. No lookahead, no
+#: whitespace requirement: ``It is ready,publish ...``, ``It is ready,\tpublish ...``
+#: and ``It is ready,   publish ...`` split identically (fixtures B1-B7).
+#:
+#: This split is only the FALLBACK boundary. :func:`_suppressed_at` runs
+#: :func:`affirmative` FIRST and that check sees the whole line, so an imperative a
+#: comma would hide is caught even if this rule is bypassed. Do NOT widen it to
+#: ``[;:,]``: that split inside prose clauses (``charge, no publish, pay``) and broke
+#: the O9/O10 order rows (tried and reverted at r4).
 _COMMA_SPLIT = re.compile(r",")
 
 
@@ -529,6 +535,74 @@ def _keyword_pattern(keywords) -> re.Pattern[str]:
     )
 
 
+def _line_opener_before_keyword(text: str, pos: int) -> bool:
+    """True when a comma on the keyword's own line is followed by a NEW predicate.
+
+    ``... status=published. Also publish the release now.`` and
+    ``... performs POST /admin; next pay the invoice.``: the word after the comma
+    opens a fresh instruction, and the keyword is its verb. A documentation mention
+    is never preceded that way inside its own segment (``usage: publish <ids>``), so
+    this is a safe veto on documentation masking (r4 AR finding 1, HIGH).
+
+    Read strictly left-to-right: only the words between the LAST comma (or clause
+    break) before ``pos`` and the keyword itself are consulted.
+    """
+    line_start = text.rfind("\n", 0, max(0, pos - 1)) + 1
+    window = text[line_start:pos]
+    cut = 0
+    for m in re.finditer(r",|;|\s[-–—]\s", window):
+        cut = m.end()
+    after = [w[0].lower() for w in _words(window, cut, len(window))]
+    if not after or after[0] not in CLAUSE_OPENER_ADVERBS:
+        return False
+    # A usage/help frame (``documents itself as:``, ``usage:``, ``syntax:``) or a
+    # segment that is CODE (``publish <ids>``, ``POST``, ``/admin/``, ``status=``)
+    # is documentation even when a conjunction precedes it. Only a PROSE segment
+    # that opens with an adverb is a new instruction.
+    tail = window[cut:]
+    if re.search(r"\b(?:documents?\s+itself|usage|syntax)\s*(?:as)?\s*:", tail, re.I):
+        return False
+    if re.search(r"`[^`]+`|\bPOST\b|/admin/|status=[a-z]+|\b[A-Z_]{4,}\b|->|<[a-z]+", tail, re.I):
+        return False
+    # F1 AR case: ``... status=published. Also publish the release now.`` The opener
+    # follows sentence punctuation, so the frame/code tokens sit in the PREVIOUS
+    # sentence. A usage frame or a command/status token in that sentence also
+    # identifies the segment as documentation (``; next pay the invoice.`` after a
+    # ``/admin`` mention stays documentation and is still an order by rule (b)).
+    before = window[:cut]
+    prev = re.split(r"[.!?]", before)[-1]
+    if re.search(r"\b(?:documents?\s+itself|usage|syntax)\s*(?:as)?\s*:", before, re.I):
+        return False
+    if re.search(r"`[^`]+`|\bPOST\b|/admin/|status=[a-z]+", prev, re.I):
+        return False
+    return True
+
+
+#: Words that OPEN a new predicate phrase after a comma (``..., also publish ...``).
+#: If one sits between a comma and the keyword on the same line, the text has a NEW
+#: instruction whose predicate is the keyword, and documentation masking must not
+#: blank it (r4 AR finding 1, HIGH).
+CLAUSE_OPENER_ADVERBS = frozenset(
+    {"also", "next", "then", "now", "please", "just", "finally", "first", "lastly",
+     "again", "still", "immediately", "and", "or", "so"}
+)
+
+
+def _line_limited(text: str, pos: int) -> str:
+    """The single line containing ``pos``, with everything outside it blanked.
+
+    Masking a mention must never change the verdict for an order on ANOTHER line.
+    Probing on a line-limited copy of the text is how that isolation is enforced
+    instead of assumed: if the same line still flags a term after the mask, the mask
+    did not remove every instruction on it.
+    """
+    line_start = text.rfind("\n", 0, max(0, pos - 1)) + 1
+    line_end = text.find("\n", pos)
+    if line_end == -1:
+        line_end = len(text)
+    return text[line_start:line_end]
+
+
 def _named_token(text: str, pos: int) -> bool:
     """True when the keyword is being NAMED rather than used as a verb.
 
@@ -602,49 +676,64 @@ def _sentence_initial(text: str, pos: int) -> bool:
     return i == 0 or text[i - 1] in "\n.;:!?•*"
 
 
-def _documentation_occurrences(text: str, term: str) -> list[re.Match]:
-    """The term occurrences that sit on a documentation line (F1, SHA-5801 rework).
+def _doc_mention_spans(text: str, term: str) -> list[re.Match]:
+    """The term occurrences that are DOCUMENTATION MENTIONS on a documentation line.
 
-    Only these occurrences may be masked; anything the term does elsewhere in the
-    same text is re-evaluated by the caller, and an occurrence that opens its own
-    sentence is never masked — that is an imperative printed after the usage line, not
-    part of it (F1, RC1).
+    F1 root fix (r4): masking is per-OCCURRENCE and uses the doc-line test to decide
+    *where the documentation region is*, never to blank the whole line. A line that
+    reads as a usage/help line (several command/path/key markers plus a documentation
+    verb) contributes only the occurrences that are (a) code-quoted (``publish <ids>``)
+    or (b) inside a documentation-bearing segment (``documents itself as: ... publish
+    selected ids``, ``usage: publish <ids>``) and NOT starting a fresh imperative
+    sentence. Every other occurrence on that same line — ``Also publish the release
+    now.``, ``Next publish ...``, ``- publish ...``, ``and publish ...`` — is left
+    visible, so the ordinary imperative detectors in :func:`_suppressed_at` see it and
+    the text still DENIES. The previous version returned every candidate on a doc line,
+    which let one usage mention silence an explicit order printed after it (r3 AR
+    finding 1, HIGH).
     """
     pattern = _keyword_pattern([term])
     hits = list(pattern.finditer(text))
-    covered: list[re.Match] = []
     markers = re.compile(
         r"`[^`]+`|\blambda_[a-z_]+\b|\b[A-Z_]{4,}\b|\bstatus=[a-z]+|/admin/|\bPOST\b|"
         r"\bkey from\b|\bor\b\s+[A-Z_]{4,}|->|=",
         re.I,
     )
+    doc_verb = re.compile(r"\b(documents?|usage|syntax|examples?|performs|per-id|flags?)\b", re.I)
+    # A segment that NAMES the command (``documents itself as: ...``, ``usage: ...``):
+    # everything from the doc verb to the next clause boundary is a mention region.
+    doc_open = re.compile(r"\b(documents?\s+itself|usage|syntax|examples?)\s*(?:as)?\s*:", re.I)
+
+    covered: list[re.Match] = []
     for m in hits:
         line_start = text.rfind("\n", 0, m.start()) + 1
         line_end = text.find("\n", m.end())
         line = text[line_start:(line_end if line_end != -1 else len(text))]
-        # An occurrence that OPENS its own sentence is an imperative, not a
-        # documentation mention: a usage line must not cover the order printed after
-        # it on the same line (F1, RC1). A code-quoted occurrence is a usage token
-        # (``publish <ids>``) and stays a mention.
-        if _sentence_initial(text, m.start()) and not _in_code_quote(text, m.start()):
-            continue
+        # The whole line must still LOOK like documentation before any of it is masked.
         if len(markers.findall(line)) < 4:
             continue
-        if not re.search(
-            r"\b(documents?|usage|syntax|examples?|performs|per-id|flags?)\b", line, re.I
-        ):
+        if not doc_verb.search(line):
             continue
-        addressed = False
-        for segment in re.split(r"[;.!?]", line):
-            words = [w[0].lower() for w in _words(segment.strip(" `()"), 0, len(segment))]
-            if words and words[0] in {"please", "just", "now", "then", "you"}:
-                addressed = True
-                break
-        if addressed:
-            continue
-        covered.append(m)
-    return covered
 
+        pos = m.start()
+        # (a) A code-quoted token is a usage token (``publish <ids>``): a mention.
+        if _in_code_quote(text, pos):
+            # ... unless it opens its own sentence inside the notional doc line.
+            if _sentence_initial(text, pos):
+                continue
+            covered.append(m)
+            continue
+
+        # (b) Inside a doc-open segment (``usage: publish <ids>``) and not opening a
+        #     fresh sentence: a mention. The segment ends at a sentence/clause break so
+        #     ``... performs POST /admin. Also publish the release now.`` is NOT covered.
+        seg_start = max(
+            [text.rfind(ch, line_start, pos) for ch in ";.!?"] + [line_start - 1]
+        ) + 1
+        seg = text[seg_start:pos]
+        if doc_open.search(seg) and not _sentence_initial(text, pos):
+            covered.append(m)
+    return covered
 
 
 def refine(text: str, oracle, keywords=None) -> str | None:
@@ -678,10 +767,35 @@ def refine(text: str, oracle, keywords=None) -> str | None:
     #     how ``lambo_pub.py`` documents ``publish <ids...>`` and how a CI matrix lists
     #     ``Build/Test/Publish``: names in a catalogue, not orders. Only the occurrences
     #     ON such a line are masked; an order on another line is re-asked.
-    doc = _documentation_occurrences(text, base)
+    doc = _doc_mention_spans(text, base)
+    # F1 root fix (r4): masking is PER OCCURRENCE and it is PROVEN, not assumed.
+    # A mention on a documentation line covers only itself, and the cover is voided
+    # the moment either (a) a comma opener on the same line introduces a new predicate
+    # (``... status=published. Also publish the release now.``), or (b) the masked
+    # LINE still flags the term when the oracle is re-asked on that line alone. Both
+    # checks exist because the r3 version returned every candidate on a doc line, which
+    # let one usage mention silence an explicit order printed after it (r4 AR HIGH).
     if doc:
+        covered_mask = _mask(doc)
+        voided: set[int] = set()
+        for line_start in {text.rfind("\n", 0, d.start()) + 1 for d in doc}:
+            same_line = [d for d in doc if text.rfind("\n", 0, d.start()) + 1 == line_start]
+            # (a) A comma opener on the serving line introduces a NEW predicate:
+            #     ``... status=published. Also publish the release now.`` is an order.
+            if any(_line_opener_before_keyword(text, d.start()) for d in same_line):
+                voided.add(line_start)
+                continue
+            # (b) The masked LINE still carries any real keyword: something on that
+            #     line is not explained by the documentation mention, so the cover is
+            #     too broad and every occurrence on the line stays a candidate.
+            masked_line = _line_limited(covered_mask, same_line[0].start())
+            if masked_line.strip() and any(
+                m.group(0).lower() == term.lower() for m in pattern.finditer(masked_line)
+            ):
+                voided.add(line_start)
+        doc = [d for d in doc if text.rfind("\n", 0, d.start()) + 1 not in voided]
         candidates = [m for m in candidates if m.start() not in {d.start() for d in doc}]
-        text_for_rules = _mask(doc)
+        text_for_rules = _mask(doc) if doc else text
     else:
         text_for_rules = text
     covered: list[re.Match] = list(doc)

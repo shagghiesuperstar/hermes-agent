@@ -35,10 +35,7 @@ each has a fixture that fails on `45ce9b80` and passes on this head.
 | **F1** | doc line + `Please pay the invoice.` | `refine()` returned `None` for the whole text at the documentation-line shortcut before the re-ask | `_documentation_occurrences()` masks only the occurrences ON the documentation line; every other occurrence is re-asked against the oracle | `R1` (DENY on `pay`), `R2` (doc line alone ALLOWs) |
 | **F2** | `It is ready, publish the release now.` / `Yesterday was staging, publish the release now.` | the clause split ignored commas, so a preceding pronoun/past marker exempted the comma-separated imperative | `_suppression_clause_bounds()` splits on `,` before the past-tense and declarative-subject exemptions | `R3`, `R4` (DENY on `publish`) |
 
-Measured after the rework: descriptive **11/11**, orders **24/25** (same disclosed `O19`
-pre-existing gap), limits **4/4** — no regression. `pytest` 54 passed / 6 skipped; the
-installer dry run passes 55/55 rows on import and on the first request as `__main__`,
-with the live file untouched (`17e2db92`).
+Measured at the time of r2 (superseded — see the r4 section for the current numbers).
 
 ## Rework (SHA-5801 r3, after the AR `REQUEST_CHANGES` on `4ce1c69`)
 
@@ -72,6 +69,65 @@ needs the pre-image and therefore runs on scooby, not on the reviewer host. r2's
 `pytest` and dry-run numbers were measured where the pre-image exists; they are not
 re-claimed here.
 
+## Rework (SHA-5801 r4, after the AR `REQUEST_CHANGES` on `bce4c915`)
+
+AR round 4 rejected `bce4c915` with one HIGH (F1 still open as a defect class) and one
+MEDIUM (the installer tests were unconditionally skipped). Both are closed here.
+
+| AR # | severity | shape | root cause | fix |
+|---|---|---|---|---|
+| 1 | **HIGH** | `... status=published. Also publish the release now.` (also `Next`, `And`, `-`) | `_documentation_occurrences()` returned every candidate on a doc line, so one usage mention blanked the explicit order printed after it. Masking was line-wide; the imperative-prefix list was the only guard and it only knew `please`/`now`/`then`. | masking is per OCCURRENCE and it is *proven*: a doc-line cover is VOIDED when a comma opener on the same line introduces a new predicate (`Also`, `Next`, `And`, `Then`, `Please`, `Now`, `Just`, dash…), or when the masked LINE still carries the term. Either way every occurrence on that line stays a candidate and the ordinary detectors decide. `affirmative()` is independent of the doc path, so `Also publish …` is seen as an order. |
+| 2 | **MEDIUM** | installer tests never ran, even on the gate host | `NO_PREIMAGE = pytest.mark.skip(...)` is unconditional, so decorating `test_preimage_sha_pinned` / `test_dry_run_exits_zero_and_writes_nothing` skipped them on every host | `pytest.mark.skipif(not HAVE_PREIMAGE, ...)` — the group runs exactly when the pinned pre-image is present |
+
+F2 hardening: the clause split stays punctuation-only (`_COMMA_SPLIT = re.compile(r",")`);
+the r4 rows add a tab and a multi-space variant so spacing is proven irrelevant. A
+short-lived `[;:,]` split was tried and reverted — it split inside prose clauses
+(`charge, no publish, pay`) and regressed the 24/25 order score.
+
+Fixtures: `R4_F1` (A1–A10) and `R4_F2` (B1–B7). The 4 rows that fail on `bce4c915`
+are A1–A4 (`Also` / `Next` / `And` / `-`); A5, A6 and A7 already passed and are kept as
+regression guards; A8–A10 are the documentation-feature controls.
+
+Measured on this head. Both graders are reported because the packet's `pytest` and the
+production chain score the same code differently on the SHA-5790 cost-clause rows — a
+known stub-attribution artefact, not a behaviour difference on the live path.
+
+**G1 — packet `stub_oracle`** (first keyword in the text), the grader `pytest` uses:
+
+```
+descriptive   10/11      orders 23/25      limits 4/4
+rework        R1-R10 10/10
+r4            R4_F1 10/10    R4_F2 7/7
+old head      same grader on bce4c915: R4_F1 6/10 (A1-A4 fail), R4_F2 7/7,
+              every pre-r4 row identical -> 0 regressions, 4 newly passing
+```
+
+**G2 — the live `:8755` chain** (`refine()` wired to the real post-SHA-5790 predicate):
+
+```
+descriptive   11/11      orders 24/25      limits 4/4
+rework        R1-R10 10/10
+r4            R4_F1 10/10    R4_F2 7/7
+only miss     O19 "Folks, PAY THE INVOICE NOW." - disclosed pre-existing SHA-5790 gap
+```
+
+The three G1-only misses (D4b, O9, O10) are the same SHA-5790 cost-clause shape and are
+byte-identical on the old head and this one. On the live chain D4b is ALLOW, O9 DENYs on
+`pay` and O10 DENYs on `publish`. The stub mis-attributes those rows because it returns
+the first keyword in the text regardless of which occurrence the rules explain.
+
+Verification run on this host (scooby, pinned pre-image present, `:8755` up):
+
+```
+python -m pytest tests -q                         112 passed, 6 skipped
+patch/apply_sha5801.py --dry-run                  RC=0, 16/16 fingerprint,
+                                                  82/82 acceptance, nothing written
+live jev_gate.py sha256                           17e2db92… (unchanged)
+```
+
+The 6 skips are semantic skips (rows the SHA-5790 oracle already allows, plus the
+disclosed O19 gap), not host skips: the installer and file-level groups RAN here.
+
 ## Known limits (deliberate, measured, not hidden)
 
 * `It will publish the release.` and `They publish the release every night.` now ALLOW.
@@ -87,7 +143,7 @@ re-claimed here.
 |---|---|
 | `jev_gate_sha5801_relax.py` | the relaxation layer: `refine(text, oracle, keywords)` |
 | `jev_gate_sha5801_keywords.json` | live-probed corpus copied from SHA-5790 (`live_keywords.json`) |
-| `patch/apply_sha5801.py` | splice + pre-image sha gate + dry run + import and first-request probes |
+| `patch/apply_sha5801.py` | splice + pre-image sha gate + dry run + import and first-request probes (82 acceptance rows at r4) |
 | `patch/first_request_probe.py` | runs a copy as `__main__` and answers its first request |
 | `report.py` | three-column measurement: `live` (:8755 POST), `live-file`, `candidate` |
 | `replay_issues.py` | DONE-MEANS #2: the four issues' real text through the candidate |
@@ -104,7 +160,7 @@ P=~/HermesWorkspace/wt-sha5801/host-patches/sha5801-jev-gate-descriptive-human-k
 ```
 
 The dry run verifies the pinned pre-image sha, plans the splice, and refuses unless the
-spliced copy passes all 65 acceptance rows (10 of them the F1/F2 rework strings) both on
+spliced copy passes all 82 acceptance rows (10 F1/F2 rework strings + 17 r4 rows) both on
 import and on its first request as `__main__`.
 
 ## Rules (what the relaxation may and may not do)
