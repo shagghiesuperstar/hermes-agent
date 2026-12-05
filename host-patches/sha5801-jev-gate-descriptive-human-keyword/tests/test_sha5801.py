@@ -434,6 +434,72 @@ def test_r5_3_fenced_parity_with_live(helper, case):
     )
 
 
+# ---------------------------------------------------------------------------------
+# r6 — AR r5 findings. (1) a punctuated one-token span hid a real order; (2) the puller
+# splicer could not be installed on the live puller and its probe died on a missing
+# sibling module. Groups r6-1, r6-2.
+# ---------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("case", fixtures.R6_SPANS, ids=lambda c: c[0])
+def test_r6_1_punctuated_span_deny_stub_oracle(helper, case):
+    """AR r5 finding 1 (HIGH): `` `pay.` `` / `` `pay!` `` / `` `"pay"` `` / `` `pay's` ``
+    are the VERB, not identifiers. The r5 head blanked them (exact-match test) and the
+    order around them passed."""
+    name, text, expected_token = case
+    _r5_rows(helper, [("stub", stub_oracle)], name, text, expected_token)
+
+
+@pytest.mark.parametrize("case", fixtures.R6_SPANS, ids=lambda c: c[0])
+def test_r6_1_punctuated_span_deny_live_oracle(helper, case):
+    """Same rows against the real post-SHA-5790 chain — the oracle that flags the bypass."""
+    _live_or_skip()
+    name, text, expected_token = case
+    _r5_rows(helper, [("live", _live_token)], name, text, expected_token)
+
+
+def test_r6_1_span_stripper_keeps_the_verb_blank_identifiers(helper):
+    """The stripper's own contract after the fix: a keyword-bearing token stays, a name
+    that merely contains the letters goes. Length is preserved in both cases."""
+    cases = [
+        ("`pay.`", True),
+        ("`pay!`", True),
+        ("`pay;`", True),
+        ('`"pay"`', True),
+        ("`pay's`", True),
+        ("`publish.`", True),
+        ("`publish`", True),
+        ('`api("/api/v1/workflows/%s/publish")`', True),
+        ("`verifyPublished`", False),
+        ("`LanePublishedError`", False),
+        ("`lambo_pub.py`", False),
+        ("`actions/runs?branch=main`", False),
+        ("`lane_state.py:66`", False),
+    ]
+    for span, kept in cases:
+        src = f"x {span} y"
+        out = helper.strip_single_token_spans(src, KEYWORDS)
+        assert len(out) == len(src), f"{span}: the stripper must preserve every offset"
+        assert (span in out) is kept, (
+            f"{span}: expected {'kept (it is the verb)' if kept else 'blanked (it is a name)'}"
+        )
+
+
+@pytest.mark.parametrize("case", fixtures.R6_CODE_REFS, ids=lambda c: c[0])
+def test_r6_1_code_reference_delta_pinned(helper, case):
+    """Known, DISCLOSED delta (not tuned): a single-token API path carrying the verb is
+    ALLOWed on the candidate and DENYed by the live gate. The row exists so the delta is
+    visible and cannot change silently; it is the pre-existing r1 code-reference binder,
+    the same class as I2, which the live gate ALLOWs in its multi-word form."""
+    name, text, expected_token, note = case
+    _r5_rows(helper, [("stub", stub_oracle)], name, text, expected_token)
+    _live_or_skip()
+    assert helper.refine(text, _live_token, KEYWORDS) == expected_token, (
+        f"{name}: the candidate moved off its pinned verdict ({note})"
+    )
+
+
+
 # --- r5-2: the puller's own gate comment is excluded from classified_text ----------
 
 PULLER = os.environ.get(
@@ -485,11 +551,118 @@ def test_r5_2_puller_self_echo_splice():
         env=env,
     )
     out = proc.stdout + proc.stderr
-    if "sibling helper modules are not on this host" in out:
-        pytest.skip("the puller's sibling modules are not on this host: " + out.strip().splitlines()[-1])
     assert proc.returncode == 0, f"rc={proc.returncode}\n{out[-2000:]}"
     assert "BOT_COMMENT_RES: 9 -> 10 patterns" in out, out[-800:]
     assert "echo excluded" in out
     assert "prose quote still classified" in out
     assert "AR index intact" in out
+
+
+# --- r6-2: the splicer must be installable off this lane (AR r5 finding 2) ----------
+
+
+def _puller_copy(dest_dir, extra_tail=""):
+    """Copy the pinned puller into ``dest_dir`` with NO sibling modules, as the AR host had it."""
+    import shutil
+
+    shutil.copy2(PULLER, os.path.join(dest_dir, "linear-fleet-pull-v2.py"))
+    target = os.path.join(dest_dir, "linear-fleet-pull-v2.py")
+    if extra_tail:
+        with open(target, "a", encoding="utf-8") as fh:
+            fh.write(extra_tail)
+    return target
+
+
+def _run_splicer(target, *extra):
+    return subprocess.run(
+        [sys.executable, SPLICER, "--file", target, *extra],
+        cwd=HERE,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+
+
+def test_r6_2_probe_needs_no_sibling_modules():
+    """AR r5 finding 2a: the old probe imported the copy, so it died with
+    ``ModuleNotFoundError: fleet_family`` on a host holding only the puller. The probe now
+    compiles BOT_COMMENT_RES out of the AST, so a lone copy must verify clean."""
+    import tempfile
+
+    _puller_sha()
+    with tempfile.TemporaryDirectory(prefix="sha5801-sole-puller-") as td:
+        target = _puller_copy(td)
+        proc = _run_splicer(target, "--dry-run")
+        out = proc.stdout + proc.stderr
+        assert "ModuleNotFoundError" not in out, out[-1200:]
+        assert proc.returncode == 0, f"rc={proc.returncode}\n{out[-2000:]}"
+        assert "behaviour: echo excluded" in out, out[-800:]
+        assert "DRY RUN: nothing written." in out
+
+
+def test_r6_2_puller_code_is_never_executed():
+    """The behaviour probe must not import the puller. Proven negatively: a copy that
+    raises at module level still verifies, because nothing executes it."""
+    import tempfile
+
+    _puller_sha()
+    with tempfile.TemporaryDirectory(prefix="sha5801-boom-puller-") as td:
+        target = _puller_copy(td, '\n\nraise RuntimeError("puller module body executed")\n')
+        proc = _run_splicer(target, "--check-anchor")
+        out = proc.stdout + proc.stderr
+        assert "puller module body executed" not in out, out[-1200:]
+        assert proc.returncode == 0, f"rc={proc.returncode}\n{out[-2000:]}"
+
+
+def test_r6_2_sha_mismatch_is_installable_not_a_dead_end():
+    """AR r5 finding 2b: a pre-image whose sha is not the pin used to be a hard refusal
+    with no reviewed path forward. It must now be (i) refused by default, naming the two
+    reviewed ways forward, and (ii) provable installable via ``--check-anchor``."""
+    _puller_sha()
+    refused = _run_splicer(PULLER, "--dry-run", "--expected-sha", "0" * 64)
+    out = refused.stdout + refused.stderr
+    assert refused.returncode == 2, out[-1200:]
+    assert "REFUSED: pre-image sha mismatch" in out
+    assert "--check-anchor" in out and "--accept-shape" in out
+
+    checked = _run_splicer(PULLER, "--check-anchor", "--expected-sha", "0" * 64)
+    out2 = checked.stdout + checked.stderr
+    assert checked.returncode == 0, out2[-1200:]
+    assert "mode:   --check-anchor" in out2
+    assert "INSTALLABLE" in out2
+    assert "nothing written" in out2
+
+    accepted = _run_splicer(PULLER, "--dry-run", "--accept-shape", "--expected-sha", "0" * 64)
+    out3 = accepted.stdout + accepted.stderr
+    assert accepted.returncode == 0, out3[-1200:]
+    assert "verifying against THIS file's own shape" in out3
+
+
+def test_r6_2_already_excluded_is_a_noop_not_a_double_append():
+    """A live puller whose existing ``Jev gate **…**`` entry already covers the TRAILING
+    shape must report NOTHING TO DO, not append a duplicate pattern."""
+    import importlib.util
+    import io as _io
+    import tempfile
+
+    _puller_sha()
+    spec = importlib.util.spec_from_file_location("_splicer_mod", SPLICER)
+    assert spec is not None and spec.loader is not None, f"cannot load {SPLICER}"
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    src = _io.open(PULLER, encoding="utf-8").read()
+    spliced = mod.splice(src)
+
+    with tempfile.TemporaryDirectory(prefix="sha5801-already-") as td:
+        target = os.path.join(td, "linear-fleet-pull-v2.py")
+        _io.open(target, "w", encoding="utf-8").write(spliced)
+        proc = _run_splicer(target, "--check-anchor")
+        out = proc.stdout + proc.stderr
+        assert proc.returncode == 0, out[-1200:]
+        assert "ALREADY EXCLUDED" in out, out[-800:]
+        assert "NOTHING TO DO: nothing written." in out
+        # and the file on disk is untouched
+        assert _io.open(target, encoding="utf-8").read() == spliced
+
+
 

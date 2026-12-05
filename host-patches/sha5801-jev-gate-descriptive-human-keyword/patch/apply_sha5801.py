@@ -384,9 +384,13 @@ def acceptance_rows():
         # r4: the two CONFIRMED findings are installer acceptance rows too. A helper that
         # lets a documentation mention silence a same-line order (F1) or that loses the
         # comma-imperative split (F2) must refuse to install, not merely fail pytest.
-        for group in ("R4_F1", "R4_F2", "R5_RC3", "R5_TIGHTENED", "R5_IDENTS"):
+        for group in ("R4_F1", "R4_F2", "R5_RC3", "R5_TIGHTENED", "R5_IDENTS", "R6_SPANS"):
             for _name, text, expect_token in getattr(mod, group):
                 rows.append((text, expect_token is not None))
+        # r6 (AR r5 finding 1): a one-token span that only PUNCTUATES the verb is the verb,
+        # so a helper that blanks it must refuse to install.
+        for _name, text, expect_token, _note in getattr(mod, "R6_CODE_REFS"):
+            rows.append((text, expect_token is not None))
     return rows
 
 

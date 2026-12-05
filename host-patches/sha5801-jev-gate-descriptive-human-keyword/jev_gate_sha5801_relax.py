@@ -596,24 +596,54 @@ def _name_not_verb(text: str, term: str) -> bool:
 
 _INLINE_SPAN = re.compile(r"`([^`\n]*)`")
 _FENCE_LINE = re.compile(r"^\s*```")
+#: alphanumeric pieces of a code-span token: ``api("/v1/%s/publish")`` -> api, v1, s,
+#: publish. Splitting on every non-alphanumeric is what tells an IDENTIFIER (one piece,
+#: or pieces that are never the bare keyword) from a QUOTED VERB (a piece that IS it).
+_SPAN_PIECE = re.compile(r"[A-Za-z0-9]+")
+#: punctuation that can wrap a quoted verb inside a span: `` `pay.` `"pay"` `pay;` ``
+_SPAN_WRAP = "\"'`.,;:!?()[]{}<>*_~-—–/\\|"
+
+
+def _span_quotes_keyword(content: str, terms) -> bool:
+    """True when a one-token code span QUOTES the verb instead of naming an identifier.
+
+    AR r5 (SHA-5801) HIGH: the old test was ``content.strip().lower() in terms``, an
+    exact match, so `` `pay.` `` / `` `pay!` `` / `` `"pay"` `` / `` `pay's` `` were
+    blanked as if they were identifiers and the order around them passed. The live
+    gate DENYs all four. The test is therefore widened from "the whole token is the
+    keyword" to "the token carries the keyword as an alphanumeric piece", which is the
+    fail-closed direction:
+
+    * ``pay.`` ``pay!`` ``pay;`` ``"pay"`` ``pay's`` ``publish.`` -> quotes -> KEPT
+    * ``api("/api/v1/workflows/%s/publish")`` -> has the ``publish`` piece -> KEPT
+      (the live chain DENYs this shape; blanking it diverged from the oracle)
+    * ``verifyPublished`` ``LanePublishedError`` ``lambo_pub.py`` -> no piece is the
+      bare keyword -> still an identifier -> blanked
+    """
+    stripped = content.strip().strip(_SPAN_WRAP).lower()
+    if stripped in terms:
+        return True
+    return any(piece.lower() in terms for piece in _SPAN_PIECE.findall(content))
 
 
 def strip_single_token_spans(text: str, keywords=None) -> str:
     """Blank inline code spans that hold ONE token, keeping every offset in place.
 
     r5 (SHA-5801): the measured denial class that is not prose is an IDENTIFIER in
-    inline code — ``verifyPublished``, ``LanePublishedError``, ``lambo_pub.py``,
-    ``api("/api/v1/workflows/%s/publish")``. A one-token span is a name, so it is not
-    an order and is removed before keyword evaluation.
+    inline code — ``verifyPublished``, ``LanePublishedError``, ``lambo_pub.py``. A
+    one-token span is a name, so it is not an order and is removed before keyword
+    evaluation.
 
     Three shapes are deliberately NOT removed:
 
     * a FENCED block (``` ... ```) — a quoted shell command that performs the action
       must still be classified, so the fence state is tracked per line;
     * a MULTI-WORD span (``publish <ids...>``) — a command line, not a name;
-    * a one-token span whose content IS a keyword term (``publish``) — that is the
-      verb being quoted, not an identifier, and blanking it would let
-      "``publish`` the release now." through. Pinned as fixture S2b.
+    * a one-token span that CARRIES a keyword term — ``publish``, but also ``pay.``,
+      ``pay!``, ``"pay"``, ``pay's``, ``api("/api/v1/workflows/%s/publish")``. That is
+      the verb being quoted, not an identifier, and blanking it is a bypass (AR r5
+      HIGH on `e3bd6b1c`). :func:`_span_quotes_keyword` decides this on alphanumeric
+      PIECES, so a camelCase name that merely contains the letters stays an identifier.
 
     Replacement is length-preserving (spaces), so every later rule keeps working on
     the same offsets.
@@ -634,7 +664,7 @@ def strip_single_token_spans(text: str, keywords=None) -> str:
             content = m.group(1)
             if not content or any(ch.isspace() for ch in content):
                 continue
-            if content.strip().lower() in terms:
+            if _span_quotes_keyword(content, terms):
                 continue
             for k in range(offset + m.start(), offset + m.end()):
                 if out[k] != "\n":

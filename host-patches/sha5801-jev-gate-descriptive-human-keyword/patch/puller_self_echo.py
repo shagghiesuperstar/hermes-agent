@@ -27,11 +27,22 @@ Appends ONE compiled pattern to the END of the existing ``BOT_COMMENT_RES`` tupl
     excluded — that is the shape the pre-existing ``Jev gate **…**`` entry misses
     because it ends with ``\\Z``.
 
-The live puller is NOT edited by this packet. Run this with ``--dry-run`` on the
-puller host, then ``--apply`` (that install is Scooby's call, not this lane's).
+The live puller is NOT edited by this packet. Install, after a fresh AR:
 
-    python3 patch/puller_self_echo.py --file ~/path/linear-fleet-pull-v2.py --dry-run
-    python3 patch/puller_self_echo.py --file ~/path/linear-fleet-pull-v2.py --diff
+    # 1. pre-flight on the live file (the pin is NOT required; writes nothing)
+    python3 patch/puller_self_echo.py --file ~/path/linear-fleet-pull-v2.py --check-anchor
+
+    # 2. dry run, then apply — accepted only when the checks pass on THAT file
+    python3 patch/puller_self_echo.py --file ~/path/linear-fleet-pull-v2.py --apply --accept-shape
+
+AR r5 (SHA-5801) finding 2, both halves: (a) the old probe IMPORTED the target, so on a
+host that held only the puller it died with ``ModuleNotFoundError: fleet_family`` and the
+safety check never ran — the probe now compiles ``BOT_COMMENT_RES`` out of the AST, which
+needs no sibling module and executes no puller code; (b) a pre-image whose sha differs from
+the pin used to be a dead end (``REFUSED: sha mismatch``, with ``--allow-sha-mismatch``
+documented as "not recommended"). It is now a verified path: ``--check-anchor`` proves
+installability on any pre-image, and ``--accept-shape`` proceeds only after the anchor is
+unique, the tuple grows by exactly one, and the behaviour probe passes on that file.
 
 Exit codes: 0 = planned/verified, 2 = refused (nothing written).
 """
@@ -45,7 +56,6 @@ import os
 import re
 import shutil
 import sys
-import tempfile
 import time
 
 #: sha256 of the puller copy this packet was built and tested against. The splice is
@@ -127,22 +137,69 @@ PROSE_QUOTE = (
 )
 
 
-def behaviour_check(path: str) -> list[str]:
-    """Import the spliced puller and assert the exclusion behaviour, in order."""
-    import importlib.util
+def _const_str(node: ast.AST) -> str:
+    """Resolve a pattern argument to its literal text, or refuse.
 
-    spec = importlib.util.spec_from_file_location("puller_spliced_under_test", path)
-    if spec is None or spec.loader is None:
-        raise SystemExit(f"REFUSED: cannot import {path}")
-    mod = importlib.util.module_from_spec(spec)
-    try:
-        spec.loader.exec_module(mod)
-    except ImportError as exc:
-        raise SystemExit(
-            f"REFUSED: cannot import the spliced puller ({exc}). Its sibling helper modules "
-            "are not on this host, so the behaviour probe cannot run here."
-        )
-    pats = mod.BOT_COMMENT_RES
+    Only implicit/explicit concatenation of string constants is accepted. A name, an
+    f-string or any other expression is refused rather than evaluated: the probe must be
+    able to prove WHAT it compiled, and this reader never executes puller code.
+    """
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _const_str(node.left) + _const_str(node.right)
+    raise SystemExit(
+        f"REFUSED: BOT_COMMENT_RES element is not a plain string literal ({type(node).__name__}); "
+        "the behaviour probe only reads constants and will not evaluate puller code"
+    )
+
+
+def _flag(node: ast.AST) -> int:
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "re":
+        return int(getattr(re, node.attr))
+    if isinstance(node, ast.Name):
+        return int(getattr(re, node.id))
+    raise SystemExit(f"REFUSED: unsupported re flag expression ({type(node).__name__})")
+
+
+def extract_patterns(src: str, filename: str = "<spliced-puller>") -> list:
+    """Compile ``BOT_COMMENT_RES`` straight out of the source, without importing it.
+
+    AR r5 (SHA-5801) HIGH: the old probe imported the file, so on a host that has only
+    the puller (no ``fleet_family``/``remote_build_ledger`` siblings) it died with
+    ``ModuleNotFoundError`` and the safety check could not run at all. Reading the tuple
+    out of the AST fixes that AND removes a real hazard: importing a 220 KB live puller
+    executes its module-level code. Every element is re-compiled here from its literals,
+    so nothing from the puller is executed.
+    """
+    tree = ast.parse(src, filename=filename)
+    for n in tree.body:
+        targets = getattr(n, "targets", [])
+        if isinstance(n, ast.Assign) and any(getattr(t, "id", "") == "BOT_COMMENT_RES" for t in targets):
+            if not isinstance(n.value, ast.Tuple):
+                raise SystemExit("REFUSED: BOT_COMMENT_RES is not a literal tuple")
+            out = []
+            for elt in n.value.elts:
+                if not (
+                    isinstance(elt, ast.Call)
+                    and isinstance(elt.func, ast.Attribute)
+                    and elt.func.attr == "compile"
+                ):
+                    raise SystemExit("REFUSED: BOT_COMMENT_RES element is not an re.compile(...) call")
+                flags = 0
+                if len(elt.args) > 1:
+                    flags = _flag(elt.args[1])
+                for kw in elt.keywords:
+                    if kw.arg == "flags":
+                        flags = _flag(kw.value)
+                out.append(re.compile(_const_str(elt.args[0]), flags))
+            return out
+    raise SystemExit("REFUSED: BOT_COMMENT_RES not found while compiling")
+
+
+def behaviour_check(src: str) -> list[str]:
+    """Assert the exclusion behaviour on the SPLICED source, in order."""
+    pats = extract_patterns(src)
     problems = []
 
     def excluded(body: str) -> bool:
@@ -171,7 +228,23 @@ def main() -> int:
     ap.add_argument("--apply", action="store_true", help="write the splice (default: dry run)")
     ap.add_argument("--dry-run", action="store_true", help="verify the plan, write nothing")
     ap.add_argument("--diff", action="store_true", help="print a unified diff and exit")
-    ap.add_argument("--allow-sha-mismatch", action="store_true", help="not recommended")
+    ap.add_argument(
+        "--check-anchor",
+        action="store_true",
+        help="verify the file is installable WITHOUT requiring the pinned sha; writes nothing",
+    )
+    ap.add_argument(
+        "--accept-shape",
+        action="store_true",
+        help="proceed on a pre-image whose sha does not match the pin, but only after the "
+        "structural + behaviour checks pass on THAT file",
+    )
+    ap.add_argument(
+        "--expected-sha",
+        default=PREIMAGE_SHA,
+        help="pin to compare against (default: the packet pin; tests set a wrong value to "
+        "exercise the shape-verified path)",
+    )
     args = ap.parse_args()
 
     target = os.path.abspath(os.path.expanduser(args.file))
@@ -179,19 +252,40 @@ def main() -> int:
         print(f"REFUSED: {target} is not a file (the puller is not on this lane)")
         return 2
     got = sha256_file(target)
+    pinned = got == args.expected_sha
     print(f"puller: {target}")
     print(f"sha256: {got}")
-    if got != PREIMAGE_SHA and not args.allow_sha_mismatch:
+    print(f"pin:    {args.expected_sha} ({'MATCH' if pinned else 'MISMATCH'})")
+    if args.check_anchor:
+        print("mode:   --check-anchor (no pin required; nothing written)")
+    elif not pinned and not args.accept_shape:
         print(
-            f"REFUSED: pre-image sha mismatch (expected {PREIMAGE_SHA}).\n"
-            "Re-measure the live puller and re-pin PREIMAGE_SHA before installing; the\n"
-            "anchor search is only proven against the pinned shape."
+            "REFUSED: pre-image sha mismatch and no --accept-shape.\n"
+            "The anchor search is proven against the pinned shape, but this file is a\n"
+            f"different pre-image. Re-run with either:\n"
+            f"  --check-anchor           verify installability of THIS file, write nothing\n"
+            f"  --accept-shape           verify and proceed on THIS file\n"
+            f"  --expected-sha {got}\n"
+            f"                         or re-pin PREIMAGE_SHA = \"{got}\" in this script"
         )
         return 2
-    if got != PREIMAGE_SHA:
-        print("WARNING: sha mismatch allowed by flag; the anchor is unproven on this file")
+    if not pinned and not args.check_anchor:
+        print("WARNING: sha mismatch accepted by flag; verifying against THIS file's own shape")
 
     src = io.open(target, encoding="utf-8").read()
+    # If an EXISTING pattern already excludes the echo AND the trailing-paragraph shape,
+    # a correct install is a no-op: say so instead of appending a duplicate. This matters
+    # on the live puller, where a `Jev gate **…**` entry may already carry the short form.
+    existing = extract_patterns(src)
+    for idx, pat in enumerate(existing):
+        if pat.match(ECHO_TRAILING):
+            print(
+                f"ALREADY EXCLUDED: BOT_COMMENT_RES[{idx}] already excludes the gate echo "
+                "AND the echo with a trailing paragraph."
+            )
+            print("NOTHING TO DO: nothing written.")
+            return 0
+
     before_n = count_patterns(src)
     out = splice(src)
     after_n = count_patterns(out)
@@ -214,19 +308,21 @@ def main() -> int:
         )
         return 0
 
-    tmpdir = tempfile.mkdtemp(prefix="sha5801-puller-")
-    probe = os.path.join(tmpdir, os.path.basename(target))
-    io.open(probe, "w", encoding="utf-8").write(out)
-    # import the SPLICED COPY, resolving the puller's sibling helpers from their real
-    # directory (read-only: nothing is copied, nothing next to the live file is touched)
-    sys.path.insert(0, os.path.dirname(target))
-    problems = behaviour_check(probe)
+    # the behaviour probe runs on the SPLICED SOURCE TEXT: no import, so no sibling
+    # module is needed and no puller code is executed (AR r5 finding 2)
+    problems = behaviour_check(out)
     if problems:
         print("REFUSED: behaviour check failed after the splice:")
         for p in problems:
             print(f"  - {p}")
         return 2
     print("behaviour: echo excluded, echo+trailing excluded, prose quote still classified, AR index intact")
+
+    if args.check_anchor:
+        print("INSTALLABLE: anchor unique, tuple 9 -> 10, behaviour verified, nothing written.")
+        if not pinned:
+            print(f'note: re-pin PREIMAGE_SHA = "{got}" after the install to keep the pin honest.')
+        return 0
 
     if not args.apply:
         print("DRY RUN: nothing written.")
