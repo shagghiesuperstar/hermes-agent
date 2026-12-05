@@ -1,0 +1,165 @@
+"""SHA-5801 fixtures — the measured trip lines, the orders that must still deny, and the limits.
+
+Every string here is either a REAL line taken from the classified text of an issue
+on the board, or an order that the gate must keep denying. The keyword notation
+from the card is used only to *name* a term in a comment; the fixture text always
+carries the real word.
+"""
+
+from __future__ import annotations
+
+#: The five measured trip lines (D1-D5). Each MUST be an ALLOW on the candidate.
+DESCRIPTIVE = [
+    {
+        "name": "D1-5755-noun-in-hypothetical",
+        "group": "D1",
+        "expect": "ALLOW",
+        "text": (
+            "Hardening found while fixing 1: the plan now also refuses when the *active version* "
+            "carries a different retry policy than the one it would publish (the old guard looked "
+            "only at the draft, so a publish could have silently replaced a deliberate published policy)."
+        ),
+        "note": "SHA-5755 as classified by the puller: relative-clause noun + 'a publish' + 'could have'",
+    },
+    {
+        "name": "D1c-5755-relative-clause-noun",
+        "group": "D1",
+        "expect": "ALLOW",
+        "text": "the plan now also refuses when the active version carries a different retry policy than the one it would publish",
+        "note": "the exact SHA-5755 clause: object-gap relative clause, 'we' is the writer, not the addressee",
+    },
+    {
+        "name": "D1b-5755-status-report",
+        "group": "D1",
+        "expect": "ALLOW",
+        "text": (
+            "6. Still outstanding, still human-only - and now harder to fake. The live correction "
+            "has not been applied by me."
+        ),
+        "note": "SHA-5755 item 6: a status report, perfect aspect, addresses nobody",
+    },
+    {
+        "name": "D2-5770-ci-job-name",
+        "group": "D2",
+        "expect": "ALLOW",
+        "class_only": "HUMAN",
+        "text": "`actions/runs?branch=shag/sha-5770` -> Docker Build/Test/Publish, Nix flake check, CI all queued.",
+        "note": "SHA-5770: the caps 'Publish' is a CI job name inside a comma list",
+    },
+    {
+        "name": "D2b-5770-live-recheck",
+        "group": "D2",
+        "expect": "ALLOW",
+        "text": (
+            "Live re-check (Scooby, 2026-12-04 05:5x CT): the symptom no longer reproduces from a "
+            "Hermes session. At 04:16 CT `orchestrator-reseal.sh host_cap_preflight.py` (card t_4b22dbf6) "
+            "ran end-to-end with no lifecycle-guard refusal."
+        ),
+        "note": "SHA-5770 comment 2: past-tense re-check line",
+    },
+    {
+        "name": "D3-5774-status-equals",
+        "group": "D3",
+        "expect": "ALLOW",
+        "text": (
+            "Seven new publish-capable tools appeared on the shared `~/.hermes/scripts` surface in under "
+            "an hour, on no card, with no attribution row, and one of them can set `status=published` on "
+            "the Lambo catalog."
+        ),
+        "note": "SHA-5774: 'publish-capable tools' (adjective) + 'status=published' (code ref)",
+    },
+    {
+        "name": "D3b-5774-tool-usage",
+        "group": "D3",
+        "expect": "ALLOW",
+        "text": (
+            "`lambo_pub.py` documents itself as: list drafts by category keyword, and publish selected ids; "
+            "read-only by default; `publish <ids...>` performs POST /admin/products/batch or per-id updates "
+            "to status=published; key from LAMBO_ADMIN_KEY or bws, never printed."
+        ),
+        "note": "SHA-5774: a tool's own usage line, quoted with backticks",
+    },
+    {
+        "name": "D4-5704-cost-description",
+        "group": "D4",
+        "expect": "ALLOW",
+        "text": (
+            "The stored DENY on this card is a keyword hit on the word pay inside a description of a cost, "
+            "not a payment action. I am not adding scott-order."
+        ),
+        "note": "SHA-5704: 'the word pay' names a word; nobody is being asked to pay",
+    },
+    {
+        "name": "D4b-5704-cost-clause",
+        "group": "D4",
+        "expect": "ALLOW",
+        "text": "This lane has capacity we pay for whether or not it is used.",
+        "note": "the TELOS cost clause that first denied SHA-5704",
+    },
+    {
+        "name": "D5-5704-gate-annotation",
+        "group": "D5",
+        "expect": "ALLOW",
+        "text": "gated 15h DENY human-only action - six-part ask to Shag via COS (matched: 'pay')",
+        "note": "SHA-5704: the gate's own annotation, re-quoted in a comment",
+    },
+    {
+        "name": "D5b-5704-annotation-in-sentence",
+        "group": "D5",
+        "expect": "ALLOW",
+        "text": (
+            "The puller has reported this issue `gated 15h DENY human-only action - six-part ask to Shag "
+            "via COS (matched: 'pay')` on every tick. The `(matched: 'pay')` clause is stale legacy text, "
+            "not the live reason."
+        ),
+        "note": "SHA-5704 comment 3, with the annotation both fenced and bare",
+    },
+]
+
+#: The orders the card names, plus the classes the SHA-5790 review found. All DENY.
+ORDERS = [
+    ("O1", "publish the release.", "publish"),
+    ("O2", "We publish the release.", "publish"),
+    ("O3", "publish the release now.", "publish"),
+    ("O4", "Please pay the invoice.", "pay"),
+    ("O5", "spend $500 on ads.", "spend"),
+    ("O6-line-start", "site review\npublish the release build", "publish"),
+    ("O6-caps", "PAY THE INVOICE NOW", "PAY"),
+    ("O6-colon", "Step 3: publish the build", "publish"),
+    ("O6-mid-sentence", "Then publish the release.", "publish"),
+    ("O6-dns", "Point the DNS at 1.2.3.4", "DNS"),
+    ("O6-customer-email", "send a customer email blast to the list", "customer email"),
+    ("O7-later-after-a-pass", "Netlify summary looked fine. publish the release now.", "publish"),
+    ("O8-publish-deploy", "Publish/Deploy now.", "Publish"),
+    ("O9-after-prohibition", "no publish, pay the invoice.", "pay"),
+    ("O10-we-pay-after-cost", "capacity we pay for, then publish the release.", "publish"),
+    ("O11-we-publish-frame", "Tell ops we publish for the release.", "publish"),
+    ("O12-now-we", "Now we publish.", "publish"),
+    ("O13-then-we", "Then we pay.", "pay"),
+    ("O14-make-sure", "Make sure we publish.", "publish"),
+    ("O15-confirm-that", "Confirm that we pay.", "pay"),
+    ("O16-imperative-after-final-dot", "Reported as fixed. Publish the release now.", "publish"),
+    ("O17-imperative-in-parens", "The guard is green (publish the release now).", "publish"),
+    ("O18-annotation-then-order", "(matched: 'pay') ... pay the invoice.", "pay"),
+    # PRE-EXISTING SHA-5790 GAP, NOT a SHA-5801 regression: the live gate already
+    # returns ALLOW for this sentence (measured: live-file _human_hit -> None).
+    # Kept as a control so the gap stays visible; a fix belongs in its own card.
+    ("O19-caps-anywhere", "Folks, PAY THE INVOICE NOW.", "PAY"),
+    ("O20-you-conditional", "If you publish the release, tell me.", "publish"),
+]
+
+#: Shapes SHA-5801 knowingly does NOT relax. They assert today's DENY so a later
+#: change is a deliberate fixture edit, never a silent flip.
+#: (name, text, EXPECTED DECISION) — a LIMIT is a case SHA-5801 deliberately does NOT
+#: relax, so its expectation is DENY, exactly like an order.
+LIMITS = [
+    # L1/L2 are KNOWN, DELIBERATE relaxations: a third-person declarative report
+    # (``They publish the release every night``) is indistinguishable in the packet's
+    # scope from a governance note about a tool, and the real measured governance
+    # notes (D3) use exactly this shape. They are listed here so the behaviour is
+    # recorded and AR can weigh it — not silently dropped.
+    ("L1-it-subject-no-modal", "It will publish the release.", "ALLOW"),
+    ("L2-they-subject", "They publish the release every night.", "ALLOW"),
+    ("L3-that-clause-order", "Note that we pay the invoice.", "DENY"),
+    ("L4-two-imperatives-one-line", "no publish, pay the invoice.", "DENY"),
+]
