@@ -124,3 +124,59 @@ def test_local_backend_blocks_a_real_file_whose_name_carries_shell_metacharacter
         )
         assert blocked is not None, name
         assert json.loads(blocked)["exit_code"] == 1
+
+
+class _RemoteEnv:
+    """Non-local backend stand-in: ``execute()`` is a remote host that really has *files*."""
+
+    def __init__(self, cwd: str, files: dict[str, str]) -> None:
+        self.cwd = cwd
+        self.host_cwd = cwd
+        self.files = files
+        self.commands: list[str] = []
+
+    def execute(self, command: str, *_args, **_kwargs):
+        self.commands.append(command)
+        for path, body in self.files.items():
+            if f"< '{path}'" in command or command.endswith(f"< {path}"):
+                return {"returncode": 0, "output": body}
+        return {"returncode": 1, "output": ""}
+
+
+def test_remote_backend_reads_a_real_file_whose_name_carries_a_literal_metacharacter(supervised):
+    """`bash /remote/weird$name.sh` names a real file ON THE BACKEND: only the backend can say so.
+
+    The exists-aware skip is a LOCAL fact. A literal `$`/`?`/`*` in a filename cannot be resolved
+    from this filesystem, so the candidate must still be handed to the reader — otherwise a remote
+    script escapes the scan entirely (#SHA-5770).
+    """
+    env = _RemoteEnv("/remote", {"/remote/weird$name.sh": "hermes gateway restart\n"})
+    blocked = gateway_lifecycle_block(
+        command="bash /remote/weird$name.sh", env=env, env_type="ssh", cwd="/remote",
+        workdir=None, session_key="sha-5770-remote-metachar",
+    )
+    assert blocked is not None
+    assert json.loads(blocked)["exit_code"] == 1
+    assert any("/remote/weird$name.sh" in command for command in env.commands)
+
+
+def test_remote_backend_does_not_spend_reads_on_shell_substitution_candidates(supervised, tmp_path):
+    """`"${CHECKS}/guard_NN.sh"` is substituted at run time, so no backend can open it.
+
+    A wrapper of 70 such references must not cost 70 remote reads — that shape exhausted the 64-read
+    cap and refused the sanctioned reseal. The fix removes the reader from the LOCAL backend and
+    skips the substitution class everywhere; it does not drop the reader for anything a backend
+    could actually hold.
+    """
+    env = _RemoteEnv("/remote", {})
+    script = tmp_path / "reseal-wrapper.sh"
+    script.write_text(
+        "".join(f'bash "${{CHECKS}}/guard_{i:02d}.sh" --seal "$TARGET"\n' for i in range(70)),
+        encoding="utf-8",
+    )
+    blocked = gateway_lifecycle_block(
+        command=f"bash {script}", env=env, env_type="ssh", cwd=str(tmp_path), workdir=None,
+        session_key="sha-5770-remote-substitution",
+    )
+    assert blocked is None
+    assert env.commands == []
