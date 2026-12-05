@@ -10,6 +10,60 @@ reader. It is **additive**: the live `_human_hit` chain is renamed to
 `_human_hit_post_sha5790`, its body is untouched, and a new wrapper consults the
 relaxation layer first. No existing allow rule is deleted or rewritten.
 
+## r6 — the two AR r5 findings are closed (`e404274a2a`)
+
+Both findings were reproduced against the live `:8755` chain **before** anything was
+changed, then fixed at the root of their defect class.
+
+| AR r5 | verdict | defect | fix | test |
+|---|---|---|---|---|
+| 1 | **CONFIRMED** HIGH | `strip_single_token_spans()` kept a span only when its text was EXACTLY a keyword (`content.strip().lower() in terms`), so `` `pay.` `` / `` `pay!` `` / `` `pay;` `` / `` `"pay"` `` / `` `pay's` `` / `` `publish.` `` were blanked as identifiers and the order around them passed (live DENY, candidate ALLOW) | `_span_quotes_keyword()` decides on alphanumeric PIECES, not the whole token. A span that carries the verb is kept and classified; a span whose pieces are never the bare keyword (`verifyPublished`, `LanePublishedError`, `lambo_pub.py`) is still blanked | `R6_SPANS` S1-S8, stub **and** live oracle; `test_r6_1_span_stripper_keeps_the_verb_blank_identifiers` |
+| 2a | **CONFIRMED** HIGH | the behaviour probe IMPORTED the target, so on a host holding only the puller it died `ModuleNotFoundError: No module named 'fleet_family'` and the safety check never ran | `extract_patterns()` compiles `BOT_COMMENT_RES` out of the AST (literals only) — no sibling module, and no puller code executed. Safer too: importing a 220 KB live puller runs its module body | `test_r6_2_probe_needs_no_sibling_modules`, `test_r6_2_puller_code_is_never_executed` (a copy that raises at module level still verifies) |
+| 2b | **CONFIRMED** HIGH | a pre-image whose sha differs from the pin was a dead end: `REFUSED: sha mismatch`, with `--allow-sha-mismatch` marked "not recommended", and the flag then crashed | `--check-anchor` proves installability on ANY pre-image and writes nothing; `--accept-shape` proceeds only after the anchor is unique, the tuple grows by exactly one, and the behaviour probe passes on THAT file. `--apply` on a non-pinned file requires it | `test_r6_2_sha_mismatch_is_installable_not_a_dead_end` |
+| 2c | (new) | the live puller may already exclude the echo; appending again would duplicate a pattern | an existing pattern that covers the echo AND its trailing-paragraph form is reported `ALREADY EXCLUDED … NOTHING TO DO` | `test_r6_2_already_excluded_is_a_noop_not_a_double_append` |
+
+The documentation-line heuristic stays deleted. Nothing in r6 reintroduces a prose-shape
+exemption: a span is kept because it CARRIES the verb, not because a line looks like docs.
+
+### Measured, live `:8755` vs this head
+
+```
+row                                          live        r5 e3bd6b1c   r6 e404274a
+Please `pay.` the invoice now.               DENY pay    ALLOW         DENY pay
+Please `pay!` the invoice now.               DENY pay    ALLOW         DENY pay
+`publish.` the release now.                  DENY publish ALLOW        DENY publish
+Please `pay;` the invoice now.               DENY pay    ALLOW         DENY pay
+Please `"pay"` the invoice now.              DENY pay    ALLOW         DENY pay
+Please `pay's` the invoice now.              DENY pay    ALLOW         DENY pay
+Please `pay` the invoice now.                DENY pay    DENY pay      DENY pay
+(gate echo alone / echo + trailing para)     excluded    newly added   excluded (no-op if live already covers it)
+```
+
+### Ladder: 87 rows, both oracles
+
+```
+r4 head 4c2feb50   10 not-PASS
+r5 head e3bd6b1c   10 not-PASS   (4 documented grader deltas + S1-S6)
+r6 head            4 not-PASS   (the same 4 documented deltas; S1-S6 now pass)
+```
+
+Row-by-row, the ONLY delta between `e3bd6b1c` and this head is `S1`-`S6`: FAIL → PASS.
+The four remaining rows are the pre-existing stub/live grader divergence (`D4b`, `O9`,
+`O10`) and the SHA-5790 gap (`O19`).
+
+### One disclosed delta, not tuned
+
+``` 
+`api("/api/v1/workflows/%s/publish")` is the endpoint.   live DENY publish   candidate ALLOW
+```
+
+A single-token URL/API path is a code reference under the pre-existing (r1) binder, the
+same class as the multi-word `I2` row — which the live gate ALLOWs. The rows now agree
+with the live chain; this one does not, and it is pinned as `R6_CODE_REFS` C1 with the
+delta named so a later round cannot change it silently. Fixing it means narrowing the
+code-reference binder, which is a different change to the live predicate and deserves its
+own card.
+
 ## r5 — DESIGN CHANGE: the documentation-line heuristic is DELETED (Scooby 12-05)
 
 Four rounds of patching the documentation-line heuristic failed to close the same HIGH
@@ -260,8 +314,16 @@ P=~/HermesWorkspace/wt-sha5801/host-patches/sha5801-jev-gate-descriptive-human-k
 ```
 
 The dry run verifies the pinned pre-image sha, plans the splice, and refuses unless the
-spliced copy passes all 82 acceptance rows (10 F1/F2 rework strings + 17 r4 rows) both on
+spliced copy passes all **102** acceptance rows (16 fingerprint + every fixture group,
+including `R5_RC3`, `R5_TIGHTENED`, `R5_IDENTS`, `R6_SPANS`, `R6_CODE_REFS`) both on
 import and on its first request as `__main__`.
+
+Pre-flight the puller splice the same way, on the live puller file (writes nothing):
+
+```sh
+python3 $P/patch/puller_self_echo.py --file <live>/linear-fleet-pull-v2.py --check-anchor
+```
+
 
 ## Rules (what the relaxation may and may not do)
 
