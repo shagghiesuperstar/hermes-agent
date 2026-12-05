@@ -200,9 +200,10 @@ def _clause_bounds(text: str, pos: int) -> tuple[int, int]:
 
 #: Comma split for the SUPPRESSION path only (F2, SHA-5801 rework). ``It is ready,
 #: publish the release now.`` is a declarative clause followed by an imperative; the
-#: comma is the boundary. A comma immediately followed by a coordinating conjun-
-#: ction (``, and publish selected ids``) is NOT a clause split — that is a list item.
-_COMMA_SPLIT = re.compile(r",(?=\s)")
+#: comma is the boundary. Whitespace is NOT part of the rule: ``It is ready,publish
+#: the release now.`` is the same sentence with a missing space, so it must split the
+#: same way (RC1) — the protection cannot be conditional on spacing.
+_COMMA_SPLIT = re.compile(r",")
 
 
 def _suppression_clause_bounds(text: str, pos: int) -> tuple[int, int]:
@@ -588,13 +589,26 @@ def _name_not_verb(text: str, term: str) -> bool:
     return seen
 
 
+def _sentence_initial(text: str, pos: int) -> bool:
+    """True when only whitespace separates ``pos`` from a sentence/line start.
+
+    Used to tell a documentation mention (``; `publish <ids>` performs ...``) from an
+    imperative printed after it on the same line (``... status=published. Publish the
+    release now.``): only the second one OPENS its own sentence.
+    """
+    i = pos
+    while i > 0 and text[i - 1] in " \t":
+        i -= 1
+    return i == 0 or text[i - 1] in "\n.;:!?•*"
+
+
 def _documentation_occurrences(text: str, term: str) -> list[re.Match]:
     """The term occurrences that sit on a documentation line (F1, SHA-5801 rework).
 
     Only these occurrences may be masked; anything the term does elsewhere in the
-    same text is re-evaluated by the caller. Returns every match when the text has
-    a single documentation line and no competing occurrence, preserving the old
-    whole-text behaviour for a pure documentation blob.
+    same text is re-evaluated by the caller, and an occurrence that opens its own
+    sentence is never masked — that is an imperative printed after the usage line, not
+    part of it (F1, RC1).
     """
     pattern = _keyword_pattern([term])
     hits = list(pattern.finditer(text))
@@ -608,6 +622,12 @@ def _documentation_occurrences(text: str, term: str) -> list[re.Match]:
         line_start = text.rfind("\n", 0, m.start()) + 1
         line_end = text.find("\n", m.end())
         line = text[line_start:(line_end if line_end != -1 else len(text))]
+        # An occurrence that OPENS its own sentence is an imperative, not a
+        # documentation mention: a usage line must not cover the order printed after
+        # it on the same line (F1, RC1). A code-quoted occurrence is a usage token
+        # (``publish <ids>``) and stays a mention.
+        if _sentence_initial(text, m.start()) and not _in_code_quote(text, m.start()):
+            continue
         if len(markers.findall(line)) < 4:
             continue
         if not re.search(
@@ -660,24 +680,22 @@ def refine(text: str, oracle, keywords=None) -> str | None:
     #     ON such a line are masked; an order on another line is re-asked.
     doc = _documentation_occurrences(text, base)
     if doc:
-        tail = oracle(_mask(doc))
-        if not tail:
-            return None
-        # Any occurrence not on a documentation line (and not otherwise suppressible
-        # below) keeps the base hit; fall through only with the doc ones pre-masked.
         candidates = [m for m in candidates if m.start() not in {d.start() for d in doc}]
-        text_for_rules, already_masked = _mask(doc), doc
+        text_for_rules = _mask(doc)
     else:
-        text_for_rules, already_masked = text, []
+        text_for_rules = text
+    covered: list[re.Match] = list(doc)
 
     # (1) OCR/verbatim fragments. ``docker build/test/publish`` and
     #     ``actions/runs?branch=...`` are names; an ALL-CAPS-only or punctuation-attached
     #     token in a line with several code tokens is a job name, never an order. Every
-    #     occurrence of the term must qualify; a mixed text keeps its hit.
+    #     occurrence of the term must qualify — and when they all do, only THOSE
+    #     occurrences are masked and the oracle is re-asked, so an order for another
+    #     keyword in the same text still fires (F1, RC1 — no whole-text early return).
     if candidates and _name_not_verb(text_for_rules, base):
-        return None
+        covered.extend(candidates)
+        candidates = []
 
-    covered: list[re.Match] = list(already_masked)
     survivors = 0
     for m in candidates:
         if _suppressed_at(text, m, term):
@@ -695,7 +713,4 @@ def refine(text: str, oracle, keywords=None) -> str | None:
     # order in the same text still fires. This is also how D5 is bounded: the gate's
     # own annotation is rewritten to a neutral token, and a real order elsewhere in
     # the text (``(matched: 'pay') ... pay the invoice``) is still seen by the oracle.
-    tail = oracle(_mask(covered))
-    if tail:
-        return tail
-    return None
+    return oracle(_mask(covered)) or None
