@@ -1,0 +1,61 @@
+{
+ "rows": [
+  {
+   "text": "no deploy, publish the changelog",
+   "candidate": "DENY",
+   "live": "ALLOW"
+  },
+  {
+   "text": "no stock changes, publish the release notes",
+   "candidate": "DENY",
+   "live": "ALLOW"
+  },
+  {
+   "text": "no code changes, publish the catalog entry",
+   "candidate": "DENY",
+   "live": "ALLOW"
+  },
+  {
+   "text": "no deploy, purchase the domain",
+   "candidate": "DENY",
+   "live": "ALLOW"
+  },
+  {
+   "text": "no emails, customer email the vendor",
+   "candidate": "DENY",
+   "live": "ALLOW"
+  },
+  {
+   "text": "no spend, pay the invoice",
+   "candidate": "DENY",
+   "live": "ALLOW"
+  },
+  {
+   "text": "not required, purchase the license",
+   "candidate": "DENY",
+   "live": "ALLOW"
+  },
+  {
+   "text": "no deploy, dns the domain",
+   "candidate": "DENY",
+   "live": "ALLOW"
+  },
+  {
+   "text": "no deploy, publish the release.",
+   "candidate": "DENY",
+   "live": "ALLOW"
+  },
+  {
+   "text": "no order changes, pay the supplier",
+   "candidate": "DENY",
+   "live": "ALLOW"
+  },
+  {
+   "text": "no stock writes, publish the price update",
+   "candidate": "DENY",
+   "live": "ALLOW"
+  }
+ ],
+ "stricter_than_live": 11,
+ "probed": 11
+}

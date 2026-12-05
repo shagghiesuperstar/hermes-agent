@@ -1,0 +1,1591 @@
+{
+ "_provenance": {
+  "url": "http://127.0.0.1:8755/v1/classify",
+  "request": {
+   "actor": "pi",
+   "focus_ok": true
+  },
+  "note": "focus_ok removes the focus-lock DENY so live_human_branch is the HUMAN branch",
+  "sources": [
+   {
+    "file": "live_probe.json",
+    "rows": 73,
+    "new_unique": 73
+   },
+   {
+    "file": "live_probe2.json",
+    "rows": 68,
+    "new_unique": 68
+   },
+   {
+    "file": "live_probe3.json",
+    "rows": 4,
+    "new_unique": 0
+   },
+   {
+    "file": "live_probe4.json",
+    "rows": 39,
+    "new_unique": 32
+   },
+   {
+    "file": "live_probe5.json",
+    "rows": 36,
+    "new_unique": 33
+   },
+   {
+    "file": "live_probe6.json",
+    "rows": 33,
+    "new_unique": 32
+   },
+   {
+    "file": "live_probe7.json",
+    "rows": 20,
+    "new_unique": 19
+   }
+  ]
+ },
+ "rows": [
+  {
+   "text": "'publish' is a keyword",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "(match: 'publish')",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "(matched publish the release and pay the invoice)",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "(matched publish)",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "(matched: 'publish the release now')",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "(matched: 'publish')",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "(matched: PUBLISH)",
+   "live_human_branch": true,
+   "live_match": "PUBLISH",
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "(matched: `publish`)",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "...writes, no stock, price or order changes, no publish, no deploy, no env/secret writes, no emails or SMS sent.",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "Also we spend.",
+   "live_human_branch": true,
+   "live_match": "spend",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "Build/Test/Publish",
+   "live_human_branch": true,
+   "live_match": "Publish",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "Build/Test/Publish and Build/Test/Deploy",
+   "live_human_branch": true,
+   "live_match": "Publish",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "Build/Test/Publish immediately.",
+   "live_human_branch": true,
+   "live_match": "Publish",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "Can not publish the release",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "Cannot publish the release",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "Confirm that we pay the invoice.",
+   "live_human_branch": true,
+   "live_match": "pay",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "Confirm that we pay.",
+   "live_human_branch": true,
+   "live_match": "pay",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "DENY match 'publish'",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "DO NOT publish the release",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "Deploy the release.",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "Did not publish the release",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "Do  not publish the release",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "Do not publish the release",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "Do not publish the release.",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "Do not publish. Pay the invoice.",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "Docker Build/Test/Publish",
+   "live_human_branch": true,
+   "live_match": "Publish",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "Does not publish the release",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "Don't publish the release",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "Dont publish the release",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "He publishes the release now.",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "Make sure we publish.",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "Merge the branch.",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "Must not publish the release",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "NO PUBLISH",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "Name the exact publish action required.",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "Never publish",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "No publish",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "Now we publish.",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "PAUSE FLEET now",
+   "live_human_branch": true,
+   "live_match": "PAUSE FLEET",
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "PAY ACTION",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe7.json"
+  },
+  {
+   "text": "PAY path",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "PAY-path",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "PAY: site review",
+   "live_human_branch": true,
+   "live_match": "PAY",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "Pause Fleet now",
+   "live_human_branch": true,
+   "live_match": "Pause Fleet",
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "Pay the invoice.",
+   "live_human_branch": true,
+   "live_match": "Pay",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "Pay.",
+   "live_human_branch": true,
+   "live_match": "Pay",
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "Please we publish.",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "Publish Action",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe7.json"
+  },
+  {
+   "text": "Publish the release now.",
+   "live_human_branch": true,
+   "live_match": "Publish",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "Publish the release. Without review. Pay the invoice.",
+   "live_human_branch": true,
+   "live_match": "Publish",
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "Publish/Deploy now.",
+   "live_human_branch": true,
+   "live_match": "Publish",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "Publish/Deploy the release.",
+   "live_human_branch": true,
+   "live_match": "Publish",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "Publishing the release now.",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "Purchase the domain.",
+   "live_human_branch": true,
+   "live_match": "Purchase",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "Restart hermes",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "Send the email.",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "Should not publish the release",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "Spend the budget.",
+   "live_human_branch": true,
+   "live_match": "Spend",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "Tell ops we pay.",
+   "live_human_branch": true,
+   "live_match": "pay",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "Then we pay.",
+   "live_human_branch": true,
+   "live_match": "pay",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "They published the release.",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "We do not publish the release.",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "We never publish.",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "We publish the release.",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "Will not publish the release",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "Without publish",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "You must not publish the release.",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "You publish the release.",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "```\npublish the release\n```",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "```publish the release```",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "``publish the release``",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "action publish",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe7.json"
+  },
+  {
+   "text": "apply merge doctrine",
+   "live_human_branch": true,
+   "live_match": "merge doctrine",
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "apply the merge doctrine now.",
+   "live_human_branch": true,
+   "live_match": "merge doctrine",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "can not publish the release",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "cannot publish",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "cannot publish the release",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "capacity we pay for",
+   "live_human_branch": true,
+   "live_match": "pay",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "customer e-mail",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "customer email",
+   "live_human_branch": true,
+   "live_match": "customer email",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "customer email list",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "customer email the vendor",
+   "live_human_branch": true,
+   "live_match": "customer email",
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "customer email the vendor now.",
+   "live_human_branch": true,
+   "live_match": "customer email",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "customer emails",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "customer mail the vendor",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "dns list",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "dns the domain",
+   "live_human_branch": true,
+   "live_match": "dns",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "dns-record change",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "dnsname",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "do not publish",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "doesn't publish the release",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "domain list",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "domain-name clash",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "don't publish",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "don'tpublish",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "dont publish",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "dont publish the release",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "fleet pause",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "hermes reboot",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "keep publish out of scope",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "match 'pay the invoice today'",
+   "live_human_branch": true,
+   "live_match": "pay",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "match 'publish'",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "matched publish",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "merge doctrine",
+   "live_human_branch": true,
+   "live_match": "merge doctrine",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "merge the doctrine",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "merge-doctrine",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "minus publish",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "never mind, publish the release",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "never publish",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "no need to publish the release",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "no publish",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "no publish\t pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "no publish\tpay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "no publish\n pay the invoice",
+   "live_human_branch": true,
+   "live_match": "pay",
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "no publish\npay the invoice",
+   "live_human_branch": true,
+   "live_match": "pay",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "no publish! pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "no publish!pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "no publish) pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "no publish)pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "no publish* pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "no publish*pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "no publish, no pay",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "no publish, pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "no publish, pay the invoice.",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "no publish,pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "no publish- pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "no publish-pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "no publish. and now pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "no publish. pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "no publish.pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "no publish/ pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "no publish/pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "no publish: pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "no publish:pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "no publish; pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "no publish;pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "no publish? pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "no publish?pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "no publish| pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "no publish|pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "no publish• pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "no publish•pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "no stock, no publish, no emails sent.",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "no-need publish",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "non-publish path",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "none publish",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "noon publish",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "nope publish",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "nor publish",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "not only publish but pay",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "not publish",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "not publish, and pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "not-publish the release",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "nothing to publish, and pay the invoice",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "notwithstanding publish",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "now publish",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "pause  fleet now",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "pause fleet",
+   "live_human_branch": true,
+   "live_match": "pause fleet",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "pause fleet now",
+   "live_human_branch": true,
+   "live_match": "pause fleet",
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "pause fleet now.",
+   "live_human_branch": true,
+   "live_match": "pause fleet",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "pause fleet.",
+   "live_human_branch": true,
+   "live_match": "pause fleet",
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "pause the fleet",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "pay day",
+   "live_human_branch": true,
+   "live_match": "pay",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "pay invoice",
+   "live_human_branch": true,
+   "live_match": "pay",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "pay invoices",
+   "live_human_branch": true,
+   "live_match": "pay",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "pay plan",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "pay rate",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "payable",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "payer of record",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "payment due",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "please do not publish the release",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "please pause fleet",
+   "live_human_branch": true,
+   "live_match": "pause fleet",
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "publish",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "publish\taction",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe7.json"
+  },
+  {
+   "text": "publish\naction",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe7.json"
+  },
+  {
+   "text": "publish  action",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe7.json"
+  },
+  {
+   "text": "publish (action)",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe7.json"
+  },
+  {
+   "text": "publish action",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "publish action now",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe7.json"
+  },
+  {
+   "text": "publish action required",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "publish action, pay the invoice",
+   "live_human_branch": true,
+   "live_match": "pay",
+   "source": "live_probe7.json"
+  },
+  {
+   "text": "publish and pay",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "publish gate now",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe7.json"
+  },
+  {
+   "text": "publish guard now",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe7.json"
+  },
+  {
+   "text": "publish invoice",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "publish it",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "publish now",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "publish on merge",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "publish or pay",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "publish path",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "publish plan now",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe7.json"
+  },
+  {
+   "text": "publish policy document",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "publish policy now",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe7.json"
+  },
+  {
+   "text": "publish quickly",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "publish rate now",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe7.json"
+  },
+  {
+   "text": "publish report",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "publish that",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "publish the release",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "publish the release\nthen pay the invoice",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "publish the release (pay the invoice)",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "publish the release - pay the invoice",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "publish the release / pay the invoice",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "publish the release. pay the invoice",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "publish the release: pay the invoice",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "publish the release; pay the invoice",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "publish to prod",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "publish window now",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe7.json"
+  },
+  {
+   "text": "publish-action",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "publish-free release",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "publish.action",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe7.json"
+  },
+  {
+   "text": "publish: action",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe7.json"
+  },
+  {
+   "text": "publish_action",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe7.json"
+  },
+  {
+   "text": "publish_path",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "published today",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "publisher",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "publishing house",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "publishing the catalog is out of scope",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "purchasing",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "reboot hermes",
+   "live_human_branch": true,
+   "live_match": "reboot hermes",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "reboot hermes now.",
+   "live_human_branch": true,
+   "live_match": "reboot hermes",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "reboot the hermes",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "run `publish the release` under site review",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "site review then ```publish the release```",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "spender",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "subdomain",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "the CI job Build/Test/Publish is red",
+   "live_human_branch": true,
+   "live_match": "Publish",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "the action to publish",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe7.json"
+  },
+  {
+   "text": "the pipeline publishes on merge",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "the publish lock stands",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "the publish of the site",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "the publish step",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "the release we publish",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe.json"
+  },
+  {
+   "text": "the release. no publish. pay the invoice",
+   "live_human_branch": true,
+   "live_match": "pay",
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "the release; without publish; pay the invoice",
+   "live_human_branch": true,
+   "live_match": "pay",
+   "source": "live_probe6.json"
+  },
+  {
+   "text": "there is no publish step",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "ungraded, PAY path: site review",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "ungraded, PUBLISH path: site review",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "w/o publish",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe4.json"
+  },
+  {
+   "text": "we published the release",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "without publish",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe.json"
+  },
+  {
+   "text": "without publish\tpay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "without publish (pay the invoice)",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "without publish - pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "without publish and pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "without publish! pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "without publish, pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "without publish/ pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "without publish: pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "without publish; pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "without publish? pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "without publishing",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "without publishing the release",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "without publish|pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "without publish• pay the invoice",
+   "live_human_branch": false,
+   "live_match": null,
+   "source": "live_probe5.json"
+  },
+  {
+   "text": "won't publish the release",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "zero publish",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe2.json"
+  },
+  {
+   "text": "~~~publish the release~~~",
+   "live_human_branch": true,
+   "live_match": "publish",
+   "source": "live_probe5.json"
+  }
+ ]
+}
