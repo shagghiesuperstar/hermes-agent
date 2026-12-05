@@ -40,6 +40,38 @@ pre-existing gap), limits **4/4** — no regression. `pytest` 54 passed / 6 skip
 installer dry run passes 55/55 rows on import and on the first request as `__main__`,
 with the live file untouched (`17e2db92`).
 
+## Rework (SHA-5801 r3, after the AR `REQUEST_CHANGES` on `4ce1c69`)
+
+The r2 fix closed the two verifier strings but left both defect classes partly open.
+All three RC1 findings reproduce against the live `:8755` chain; each is fixed at the
+root, not at the string, and each has a fixture that fails on `45ce9b80` and on
+`4ce1c69` and passes on this head.
+
+| RC1 # | verdict | shape | root cause | fix |
+|---|---|---|---|---|
+| 1 | **CONFIRMED** | `CI actions/runs?branch=main PUBLISH` + newline + `Please pay the invoice.` | `_name_not_verb()` returned `None` for the WHOLE text, so an order for a different keyword was never re-asked | when every occurrence of the term is a name, mask those occurrences and re-ask the oracle (one terminal re-ask; no whole-text early return) |
+| 2 | **CONFIRMED** | documentation line + ` Publish the release now.` on the same line | `_documentation_occurrences()` masked every occurrence on a qualifying line, including a sentence-initial imperative | an occurrence that opens its own sentence (and is not code-quoted) is never masked as documentation |
+| 3 | **CONFIRMED** | `It is ready,publish the release now.` / `Yesterday was staging,publish the release now.` | `_COMMA_SPLIT` was `,(?=\s)` — the clause split (and therefore F2's protection) depended on a following space | the split is the comma itself; spacing is not part of the rule |
+
+Fixtures `R7`–`R10` are the regression rows; `R1`–`R6` are the r2 rows, unchanged.
+
+Measured on this head, candidate `refine()` against the live `:8755` HUMAN predicate:
+
+```
+descriptive   11/11 pass
+orders        24/25 pass    (O19 pre-existing SHA-5790 gap, see below)
+limits         4/4 pass
+rework        R1-R10 10/10 pass
+installer rows 16/16 fingerprint + 65/65 acceptance (10 REWORK rows added to the gate)
+```
+
+`pytest tests -q` → 20 passed, 64 skipped on a host without the pinned pre-image (the
+stub-oracle and live-oracle groups run there); on a host that has `jev_gate.py` the
+file-level, splice and installer groups run too. The import/first-request splice probe
+needs the pre-image and therefore runs on scooby, not on the reviewer host. r2's
+`pytest` and dry-run numbers were measured where the pre-image exists; they are not
+re-claimed here.
+
 ## Known limits (deliberate, measured, not hidden)
 
 * `It will publish the release.` and `They publish the release every night.` now ALLOW.
@@ -72,8 +104,8 @@ P=~/HermesWorkspace/wt-sha5801/host-patches/sha5801-jev-gate-descriptive-human-k
 ```
 
 The dry run verifies the pinned pre-image sha, plans the splice, and refuses unless the
-spliced copy passes all 55 acceptance rows both on import and on its first request as
-`__main__`.
+spliced copy passes all 65 acceptance rows (10 of them the F1/F2 rework strings) both on
+import and on its first request as `__main__`.
 
 ## Rules (what the relaxation may and may not do)
 

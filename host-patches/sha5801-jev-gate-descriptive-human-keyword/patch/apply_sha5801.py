@@ -376,6 +376,11 @@ def acceptance_rows():
         # relaxation (a third-person report). They are graded like any other row.
         for _name, text, expect in mod.LIMITS:
             rows.append((text, expect == "DENY"))
+        # The SHA-5802/RC1 repro strings are part of the install gate too: a helper that
+        # regresses F1 (whole-text suppression) or F2 (comma split) must refuse to
+        # install, not just fail a unit test. ``None`` means "must be ALLOWed".
+        for _name, text, expect_token in mod.REWORK:
+            rows.append((text, expect_token is not None))
     return rows
 
 
