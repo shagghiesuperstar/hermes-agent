@@ -1,0 +1,7 @@
+name: review-independence
+version: 1.0.0
+description: Block same-family AR verdicts, and warn at claim when the card has no BUILDER token.
+provides_hooks:
+  - pre_api_request
+  - pre_llm_call
+  - pre_tool_call

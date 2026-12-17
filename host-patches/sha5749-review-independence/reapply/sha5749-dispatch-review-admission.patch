@@ -1,0 +1,1028 @@
+From 0f76c59f6a4e4d2bb7bd2e4a9a1c1e2f3d4c5b6a Mon Sep 17 00:00:00 2001
+From: shagghiesuperstar <257622726+shagghiesuperstar@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 16:10:00 -0600
+Subject: [PATCH] fix(kanban): refuse unprovable review dispatch, and classify a
+ review card identically when the gate cannot be imported (SHA-5749 r8)
+
+A review card could be grilled to a dead end: the builder token lived only in the
+immutable tasks.body, which no worker can edit. This patch refuses, at claim time, a
+review card whose builder family cannot be proven from a durable machine-written source
+(measured implementation runs, an authorized builder_family metadata field, or a BUILDER
+task comment), and refuses a review card whose dispatch pin resolves to the builder's own
+family. Ordinary work is never refused.
+
+When the gate FILE is absent the dispatcher fails open (stock behaviour). When it is
+PRESENT but cannot be imported, review cards are refused with the import error named and
+ordinary cards still dispatch. r8 closes the two ways that fallback was still wrong:
+its reviewer-profile set was a hand copy of 4 of the gate's 8 names, and its title
+predicate was \breview\b -- so a broken gate admitted verifier / meridian-warden /
+reverser / slophammer review cards and every 'AR:' / 'RE-AR' / 'AR-MM' title, while
+refusing ordinary cards whose titles merely said 'review'. The one definition now lives in
+hermes_cli/kanban_review_contract.py, a parity test fails if it drifts from the shipped
+gate, and review_admission_refused is reported by `hermes kanban dispatch` (text + --json),
+describe_suppression and the tick activity fields instead of being dropped silently.
+
+r8 also makes this entry's pins honest: PRE/POST are the stock-base blob and the r8 blob,
+and COMMIT is the commit whose tree carries them.
+---
+
+diff --git a/hermes_cli/kanban_db_dispatch.py b/hermes_cli/kanban_db_dispatch.py
+index 72a779c7c7..61529ee6c6 100644
+--- a/hermes_cli/kanban_db_dispatch.py
++++ b/hermes_cli/kanban_db_dispatch.py
+@@ -26,6 +26,7 @@ from typing import Mapping
+ from typing import Optional
+ from typing import TYPE_CHECKING
+ 
++from hermes_cli import kanban_review_contract as _review_contract
+ from hermes_cli.quiet_single_query import KANBAN_WORKER_EXIT_TRAILER
+ 
+ if TYPE_CHECKING:
+@@ -138,6 +139,11 @@ class DispatchResult:
+     """``(task_id, reason)`` skipped by the respawn guard: ``"blocker_auth"``
+     (quota/auth error — also auto-blocked), ``"recent_success"`` (completed run
+     within guard window), ``"active_pr"`` (GitHub PR URL in a recent comment)."""
++    review_admission_refused: list[tuple[str, str]] = field(default_factory=list)
++    """``(task_id, reason)`` review cards the dispatcher refused to spawn because
++    the builder family is unnameable or the model override is that same family
++    (SHA-5749). Not spawned and not failed: the card needs a durable builder
++    token or a different reviewer pin."""
+     rate_limited: list[str] = field(default_factory=list)
+     """Task ids whose workers bailed on a provider rate-limit / quota wall
+     (EX_TEMPFAIL sentinel exit) and were released to ``ready`` WITHOUT counting
+@@ -170,6 +176,11 @@ def describe_suppression(results: Iterable[Optional[DispatchResult]]) -> str:
+             counts[reason] = counts.get(reason, 0) + 1
+         if res.rate_limited:
+             counts["rate_limited"] = counts.get("rate_limited", 0) + len(res.rate_limited)
++        # SHA-5749 AR r8 finding 3: a refusal is work held back, not an idle tick.
++        if res.review_admission_refused:
++            counts["review_admission_refused"] = counts.get("review_admission_refused", 0) + len(
++                res.review_admission_refused
++            )
+         if res.skipped_locked:
+             counts["skipped_locked"] = counts.get("skipped_locked", 0) + 1
+         if res.memory_pressure:
+@@ -2049,6 +2060,193 @@ def _call_spawn_fn(spawn_fn, task: Task, workspace: str, board: Optional[str]) -
+         return spawn_fn(task, workspace)
+ 
+ 
++_UNSET = object()
++_REVIEW_GATE = _UNSET
++
++
++def _review_gate_path() -> str:
++    """Where the host-local review gate lives (overridable for tests)."""
++    return os.environ.get("RI_GATE_PATH") or os.path.expanduser(
++        "~/.hermes/scripts/review_independence.py"
++    )
++
++
++class _GateImportFailure:
++    """The gate FILE exists but could not be imported.
++
++    SHA-5749 AR F5: r3 cached a bare ``None`` here, which is indistinguishable from "this
++    host has no gate". A broken present gate then PERMITTED every review card -- the one
++    case where the safety gate must not fail open -- because ``_review_admission_refusal``
++    returned early on ``gate is None``. The two states are different: absent = optional
++    integration this tree does not ship (fail open, stock behaviour); present+broken = a
++    guard that is supposed to answer and does not (fail closed for review cards only).
++    """
++
++    def __init__(self, path: str, error: BaseException):
++        self.path = path
++        self.error = f"{type(error).__name__}: {error}"
++
++
++# Fallback-only. Used ONLY when the gate file exists and cannot be imported, so the
++# dispatcher has no `_REVIEWER_PROFILES` / `is_review_title` to ask. The definition comes
++# from `hermes_cli.kanban_review_contract`, which the SHIPPED gate is parity-tested against
++# (`tests/hermes_cli/test_sha5749_review_contract_parity.py`). A hand-copied fallback
++# drifted once already -- 4 of the gate's 8 reviewer profiles and a `\breview\b` title
++# regex -- so a broken gate admitted review cards for `verifier`/`meridian-warden`/
++# `reverser`/`slophammer` and every `AR:`/`RE-AR`/`AR-MM` title, while refusing ordinary
++# cards whose titles merely said "review", SHA-5749's own included (AR r8 findings 1+2).
++def _looks_like_review_row(title: str, assignee: str) -> bool:
++    """The gate's own review-card test, available even when the gate cannot be imported."""
++    return _review_contract.looks_like_review(title, assignee)
++
++
++def _review_gate_module():
++    """Host-local review-independence gate (SHA-5749), loaded best-effort.
++
++    review_independence.py is the canonical builder-family resolver; loading it keeps one
++    family map instead of a fork that drifts. Absent -> None (fail open: a stock
++    hermes-agent tree has no gate and still dispatches exactly as before). Present but
++    unimportable -> `_GateImportFailure`, which refuses REVIEW cards only (AR F5).
++    """
++    global _REVIEW_GATE
++    if _REVIEW_GATE is not _UNSET:
++        return _REVIEW_GATE
++    path = _review_gate_path()
++    if not os.path.exists(path):
++        _REVIEW_GATE = None
++        return None
++    try:
++        import importlib.util
++        spec = importlib.util.spec_from_file_location("hermes_review_independence_gate", path)
++        mod = importlib.util.module_from_spec(spec)
++        spec.loader.exec_module(mod)  # type: ignore[union-attr]
++        _REVIEW_GATE = mod
++    except Exception as exc:  # noqa: BLE001 - the failure itself is the signal
++        _REVIEW_GATE = _GateImportFailure(path, exc)
++    return _REVIEW_GATE
++
++
++def _reviewer_assignee(gate, assignee: str) -> bool:
++    """Is this row assigned to a reviewer profile? The gate's OWN set, never a fork."""
++    profiles = getattr(gate, "_REVIEWER_PROFILES", None) or ()
++    return bool((assignee or "").strip().lower() in profiles)
++
++
++def _title_says_review(gate, title: str) -> bool:
++    """The gate's own review-title predicate. Absent predicate -> False, never a guess."""
++    fn = getattr(gate, "is_review_title", None)
++    if not callable(fn):
++        return False
++    try:
++        return bool(fn(title or ""))
++    except Exception:
++        return False
++
++
++def _review_admission_refusal(conn, task_id: str, assignee: str, *, board=None):
++    """Named refusal for a review card that must not be spawned, or None.
++
++    Two cases, both known BEFORE the review work: no durable builder identifier anywhere
++    (the verdict gate would dead-end it), or the model_override family equals the builder
++    family the card names (a self-review by construction). The decision lives in
++    review_independence.review_claim_refusal so the family map is not forked here.
++
++    Every lane calls this, because a review card can be CREATED in `ready` (t_b07760c3 was).
++
++    ORDINARY WORK IS NEVER REFUSED HERE. That is the contract of this helper: the only card
++    it may stop is one it can prove is a review card -- the gate's reviewer set or the
++    gate's own title predicate. An earlier revision turned a missing or raising gate call
++    into a refusal string for EVERY row before it looked at the card at all, which stopped
++    dispatch for every lane. A gate that cannot answer for a non-review card now returns
++    None and the card spawns exactly as it did before this patch.
++
++    Fail-closed applies to REVIEW cards only:
++      * the gate file exists but cannot be imported -> the loader returns
++        `_GateImportFailure`, and a review card is refused with the import error named;
++      * gate predates SHA-5749 (no review_claim_refusal) -> refuse, naming the gate path;
++      * gate raises -> refuse, naming the exception;
++      * the task row cannot be read -> refuse only when the assignee is a reviewer.
++    An absent gate file (stock tree) still fails open, as documented.
++    """
++    gate = _review_gate_module()
++    if gate is None:
++        return None
++    if isinstance(gate, _GateImportFailure):
++        # Present-but-broken gate: ordinary work is unaffected, a review is refused.
++        try:
++            row = conn.execute(
++                "SELECT id, title, body, assignee FROM tasks WHERE id = ?", (task_id,)
++            ).fetchone()
++        except Exception as exc:
++            if _review_contract.is_reviewer_profile(assignee):
++                return (
++                    f"REVIEW-INDEPENDENCE: the review gate at {gate.path} failed to import "
++                    f"({gate.error}) AND the task row could not be read "
++                    f"({type(exc).__name__}: {exc}). Refusing to spawn an unverified review."
++                )
++            return None
++        if row is None:
++            return None
++        if not _looks_like_review_row(row["title"], row["assignee"] or assignee):
++            return None
++        return (
++            f"REVIEW-INDEPENDENCE: the review gate at {gate.path} exists but failed to "
++            f"import ({gate.error}). Refusing to spawn a review card whose independence "
++            f"cannot be proven. Ordinary work on this host is unaffected. Fix or restore "
++            f"the gate (reapply entry sha5749-dispatch-review-admission) before re-dispatch."
++        )
++    review_assignee = _reviewer_assignee(gate, assignee)
++    try:
++        row = conn.execute(
++            "SELECT id, title, body, assignee, model_override, provider_override "
++            "FROM tasks WHERE id = ?",
++            (task_id,),
++        ).fetchone()
++    except Exception as exc:
++        if not review_assignee:
++            return None
++        return (
++            f"REVIEW-INDEPENDENCE: could not read the task row "
++            f"({type(exc).__name__}: {exc}). Refusing to spawn an unverified review; "
++            f"fix the board read before re-dispatch."
++        )
++    if row is None:
++        return None
++    is_review = review_assignee or _title_says_review(gate, row["title"])
++    claim_refusal = getattr(gate, "review_claim_refusal", None)
++    if not callable(claim_refusal):
++        if not is_review:
++            return None
++        return (
++            f"REVIEW-INDEPENDENCE: the review gate at {_review_gate_path()} predates "
++            f"SHA-5749 (it has no review_claim_refusal), so this review card cannot be "
++            f"admitted. Install the gate half of the SHA-5749 patch (reapply entry "
++            f"sha5749-dispatch-review-admission) before re-dispatch."
++        )
++    try:
++        db = _kb.kanban_db_path(board=board)
++    except Exception:
++        db = None
++    kwargs = dict(
++        title=row["title"] or "",
++        body=row["body"] or "",
++        assignee=row["assignee"] or assignee or "",
++        model=row["model_override"] or "",
++        provider=row["provider_override"] or "",
++    )
++    try:
++        return claim_refusal(task_id, str(db) if db else None, **kwargs)
++    except Exception as exc:
++        if not is_review:
++            return None
++        return (
++            f"REVIEW-INDEPENDENCE: the admission gate raised "
++            f"{type(exc).__name__}: {exc}. Refusing to spawn a review card whose "
++            f"independence cannot be proven. Fix the gate (or clear the model override) "
++            f"before re-dispatch."
++        )
++
++
+ def _dispatch_lane_task(
+     conn: sqlite3.Connection,
+     row: sqlite3.Row,
+@@ -2112,6 +2310,26 @@ def _dispatch_lane_task(
+                 _kb._append_event(conn, task_id, "respawn_guarded", {"reason": guard_reason})
+         return False
+ 
++    # SHA-5749: never spawn a card that the review gate can only dead-end. Refusing
++    # here is the claim-time gate; without it the run reviews, then dead-ends waiting
++    # for a builder token no worker can write. Every lane is checked because a review
++    # card can be CREATED in `ready` (t_b07760c3 was); the gate returns None for a row
++    # that is not a review card, so this is cheap for ordinary work.
++    admission = _review_admission_refusal(conn, task_id, assignee, board=board)
++    if admission is not None:
++        result.review_admission_refused.append((task_id, admission))
++        if not dry_run:
++            with _kb.write_txn(conn):
++                last = conn.execute(
++                    "SELECT kind, payload FROM task_events WHERE task_id = ? "
++                    "ORDER BY created_at DESC, id DESC LIMIT 1", (task_id,)).fetchone()
++                payload = _kb._json_or_null({"reason": admission})
++                if (last is None or last["kind"] != "review_admission_refused"
++                        or last["payload"] != payload):
++                    _kb._append_event(conn, task_id, "review_admission_refused",
++                                      {"reason": admission})
++        return False
++
+     def _count_spawn(name: str) -> None:
+         # Later rows in this tick respect the per-profile cap; subsequent
+         # ticks re-query from the DB.
+diff --git a/hermes_cli/kanban_review_contract.py b/hermes_cli/kanban_review_contract.py
+new file mode 100644
+index 0000000000..8773fc6ca3
+--- /dev/null
++++ b/hermes_cli/kanban_review_contract.py
+@@ -0,0 +1,57 @@
++"""Canonical "is this card a review?" contract, shared by dispatch and the review gate.
++
++SHA-5749 AR r8 (findings 1+2): the dispatcher must classify a card as a review even when
++the host gate file exists but cannot be imported, because that is exactly when admission
++has to fail closed for reviews and stay open for ordinary work. The r7 fallback hand-copied
++the gate's reviewer-profile set (4 of its 8 names) and invented its own title regex
++(``\\breview\\b``), so a broken gate admitted review cards for ``verifier`` /
++``meridian-warden`` / ``reverser`` / ``slophammer`` and every ``AR:`` / ``RE-AR`` / ``AR-MM``
++title, while refusing ordinary cards whose titles merely said "review" -- including
++SHA-5749's own card.
++
++One definition, two readers: this module is the fallback's source, and
++``tests/hermes_cli/test_sha5749_review_contract_parity.py`` loads the SHIPPED gate
++(``host-patches/sha5749-review-independence/review_independence.py``) and fails the suite
++if the gate's own set or title predicate ever drifts from this one. Prose said "never a
++fork" and the fork still shipped; the parity test is the mechanical check.
++
++Do not widen the title predicate to a bare word: a builder card may legitimately contain
++"review" in its title (SHA-5749's own does). Review titles are the ones the gate recognises.
++"""
++
++from __future__ import annotations
++
++import re
++
++# The gate's complete reviewer-profile set (review_independence._REVIEWER_PROFILES).
++REVIEWER_PROFILES = frozenset({
++    "redcell",
++    "adversary",
++    "reviewer",
++    "critic",
++    "verifier",
++    "reverser",
++    "slophammer",
++    "meridian-warden",
++})
++
++# The gate's review-title predicate: a leading [AR / AR / RE-AR token, plus the two
++# fleet title idioms that carry the token later ("AR-VERIFY ...", "AR-MM ...").
++REVIEW_TITLE_RE = re.compile(r"^\s*\[?(?:RE-)?AR\b", re.IGNORECASE)
++REVIEW_TITLE_MARKERS = ("ar-verify", "ar-mm")
++
++
++def is_review_title(title: str) -> bool:
++    low = (title or "").lower()
++    return bool(REVIEW_TITLE_RE.search(title or "")) or any(
++        marker in low for marker in REVIEW_TITLE_MARKERS
++    )
++
++
++def is_reviewer_profile(assignee: str) -> bool:
++    return (assignee or "").strip().lower() in REVIEWER_PROFILES
++
++
++def looks_like_review(title: str, assignee: str) -> bool:
++    """True when a row is a review card by the same rules the gate applies."""
++    return is_reviewer_profile(assignee) or is_review_title(title)
+diff --git a/scripts/review_independence.py b/scripts/review_independence.py
+--- a/scripts/review_independence.py
++++ b/scripts/review_independence.py
+@@ -29,7 +29,12 @@
+     sys.path.insert(0, str(_HERE))
+ 
+ from family_guard import WORD_FAMILY, engine_family  # noqa: E402
+-from fleet_family import provider_family  # noqa: E402
++from fleet_family import (  # noqa: E402
++    MODEL_FAMILY,
++    PROVIDER_FAMILY,
++    model_family,
++    provider_family,
++)
+ from remote_build_ledger import remote_build_families as _remote_build_families  # noqa: E402
+ 
+ # 8 is the SPEC same-family refusal. The others are distinct fail-closed causes
+@@ -559,9 +564,497 @@
+             if fam:
+                 found.add(fam)
+     found |= set(card_text_forbidden(body or ""))
++    return found
++
++
++# --- durable builder declarations (SHA-5749) -----------------------------------------
++# `tasks.body` is immutable to a worker: the kanban tool surface has no body edit, so a
++# verdict gate that requires a BUILDER: token in the body grills a perfect review to a
++# dead end. Comments, a run's `builder_family` field and the named BUILDER-CARD are all
++# append-only / machine-written, so they are valid durable sources of the builder family.
++#
++# The reviewer has `kanban_comment` too. It is the ONE identity that must never name the
++# builder: a comment it wrote could clear the forbidden set of the review it is
++# performing. `task_comments.author` is the poster's PROFILE (kanban_tools._persisted_identity,
++# never an args override), so a reviewer-profile author -- or the card's own non-orchestrator
++# assignee -- is skipped. That is the difference between a durable source and a forgeable one.
++
++_REVIEW_COMMENT_SKIP = _REVIEWER_PROFILES
++
++# Every family the ONE canonical resolver (fleet_family) can produce. A declaration that
++# does not resolve into this set is NOT builder evidence: r3 kept the raw token, so
++# `builder_family: not-a-real-family` reached implementer_families intact and BOTH verdict
++# paths accepted a review with no implementer measured (AR F3, probes.txt:23-25).
++SUPPORTED_FAMILIES = (
++    frozenset(dict(MODEL_FAMILY).values())
++    | frozenset(PROVIDER_FAMILY.values())
++    | frozenset({"human"})
++)
++
++
++def _declared_family(value: str) -> str | None:
++    """Family of a machine-written builder declaration, normalized -- or None.
++
++    A `builder_family` field is often a served model id ("deepseek/deepseek-v4.1-flash-1017",
++    "grok-4.7"), not the bare family word, so `_token_family`/`provider_family` walk it down.
++    A value that does not resolve into SUPPORTED_FAMILIES returns None and is NOT evidence:
++    treating an opaque string as a family made a review with nothing measured look "known"
++    (AR F3). It is not silently dropped either -- `declared_builder_field_provenance` returns
++    the rejected raw values so admission can name them.
++    """
++    token = (value or "").strip()
++    if not token:
++        return None
++    fam = _token_family(token) or provider_family(token, "")
++    return fam if fam in SUPPORTED_FAMILIES else None
++
++
++def comment_builder_families(card: dict, limit: int = 100) -> set[str]:
++    """Families named by `BUILDER: <family>` lines in the card's COMMENTS.
++
++    A comment is append-only and its author is the poster's profile, so it is a durable
++    place to bind the builder when the body cannot be edited. Comments whose author is a
++    reviewer profile, or the card's own non-orchestrator assignee, are ignored: the reviewer
++    can post comments, and an author-supplied builder would otherwise clear the forbidden
++    set of the review being performed.
++    """
++    task_id = (card or {}).get("id")
++    db = (card or {}).get("db")
++    if not task_id or not db:
++        return set()
++    owner = (card.get("assignee") or "").strip().lower()
++    found: set[str] = set()
++    try:
++        con = _connect(Path(db))
++    except (sqlite3.Error, OSError):
++        return set()
++    try:
++        rows = con.execute(
++            "SELECT author, body FROM task_comments WHERE task_id=? ORDER BY id DESC LIMIT ?",
++            (task_id, int(limit)),
++        ).fetchall()
++    except sqlite3.Error:
++        return set()
++    finally:
++        con.close()
++    for row in rows:
++        author = (row["author"] or "").strip().lower()
++        if not author or author in _REVIEW_COMMENT_SKIP:
++            continue
++        if owner and author == owner and author not in ORCHESTRATOR_PROFILES:
++            continue
++        found |= builder_families(row["body"] or "")
++    return found
++
++
++def declared_builder_field_provenance(
++    card: dict, limit: int = 20
++) -> tuple[set[str], list[str], list[str]]:
++    """(families, rejected raw values, provenance notes) from run `builder_family` fields.
++
++    AUTHORIZED IMPLEMENTATION PROVENANCE ONLY (AR F3). r3 read `builder_family` from the
++    newest runs of the card with no provenance filter, so a REVIEWER's own run metadata
++    ("implementation proof") cleared the review it was performing -- probes.txt:23-25. A run
++    contributes here only when it is not a reviewer profile, not an attestation, did not
++    record the verdict under judgement, and is not an orchestrator-recorded recovery.
++    """
++    task_id = (card or {}).get("id")
++    db = (card or {}).get("db")
++    if not task_id or not db:
++        return set(), [], []
++    found: set[str] = set()
++    rejected: list[str] = []
++    notes: list[str] = []
++    try:
++        con = _connect(Path(db))
++    except (sqlite3.Error, OSError):
++        return set(), [], []
++    try:
++        rows = con.execute(
++            "SELECT id, task_id, profile, metadata, ended_at, outcome FROM task_runs "
++            "WHERE task_id=? ORDER BY id DESC LIMIT ?",
++            (task_id, int(limit)),
++        ).fetchall()
++    except sqlite3.Error:
++        return set(), [], []
++    finally:
++        con.close()
++    for row in rows:
++        profile = (row["profile"] or "").strip().lower()
++        if profile in _REVIEWER_PROFILES:
++            continue
++        try:
++            if is_attestation_run(row):
++                continue
++            if _records_review_verdict(row, db):
++                continue
++            if _orchestrator_recorded(row, db):
++                continue
++        except Exception:
++            # Provenance that cannot be classified is not proof.
++            continue
++        raw = row["metadata"]
++        if not raw:
++            continue
++        try:
++            meta = json.loads(raw)
++        except (json.JSONDecodeError, TypeError):
++            continue
++        if not isinstance(meta, dict):
++            continue
++        val = meta.get("builder_family")
++        for item in (val if isinstance(val, (list, tuple)) else [val]):
++            if not isinstance(item, str) or not item.strip():
++                continue
++            fam = _declared_family(item)
++            if fam:
++                found.add(fam)
++                notes.append(f"run {row['id']} ({profile}) declared {fam}")
++            else:
++                rejected.append(item.strip())
++    return found, rejected, notes
++
++
++def declared_builder_field(card: dict, limit: int = 20) -> set[str]:
++    """Families declared in an authorized run's `builder_family` field."""
++    return declared_builder_field_provenance(card, limit=limit)[0]
++
++
++def machine_declared_builder_families(card: dict) -> set[str]:
++    """Durable MACHINE-writable declarations on THIS card (comments + authorized run field).
++
++    Machine records outrank body prose: the body is immutable to a worker, so it cannot be
++    corrected after the fact, while these records are written by the party that actually ran.
++    Reviewer-profile comments are skipped in `comment_builder_families`; reviewer-owned run
++    metadata is skipped in `declared_builder_field_provenance`. Body declarations are the
++    LAST fallback and are read by `authoritative_builder_families`, never here.
++    """
++    return comment_builder_families(card) | declared_builder_field(card)
++
++
++def _declared_builder_families(card: dict) -> set[str]:
++    """Declarations only: machine records, else body prose, plus named BUILDER-CARD cards."""
++    machine = machine_declared_builder_families(card)
++    if machine:
++        found = set(machine)
++    elif declared_human_builder(card.get("body") or ""):
++        found = set()
++    else:
++        found = set(builder_families(card.get("body") or ""))
++    for bid in builder_card_ids(card.get("body") or ""):
++        linked = load_card(bid)
++        if linked is None:
++            try:
++                linked, _where = load_builder_card(bid)
++            except Exception:
++                linked = None
++        if linked is None:
++            continue
++        linked_machine = machine_declared_builder_families(linked)
++        found |= linked_machine or builder_families(linked.get("body") or "")
+     return found
++
++
++def measured_builder_families(card_or_id) -> tuple[set[str], str | None]:
++    """(families, gap) MEASURED from implementer lineage -- no declaration anywhere.
++
++    This is the authoritative side of the resolver: this card's own non-reviewer runs, each
++    BUILDER-CARD's measured runs, bound parents that name this artifact, and the remote build
++    ledger. `measured_implementer_families(measured_only=True)` guarantees no body token,
++    comment or `builder_family` field can enter it.
++    """
++    card = card_or_id if isinstance(card_or_id, dict) else load_card(str(card_or_id))
++    if not card:
++        return set(), "card not found"
++    found, gap = measured_implementer_families(card["id"], measured_only=True)
++    return found, gap
++
++
++def authoritative_builder_families(card_or_id) -> tuple[set[str], str, str]:
++    """ONE resolver for admission and the verdict: (families, source, gap).
++
++    source == "measured": implementation lineage proved the builder. Body text, comments and
++    run fields are IGNORED -- they can neither widen nor narrow a measured set, which is what
++    stops a false `BUILDER: xai` body line from admitting a DeepSeek self-review (AR F2).
++
++    source == "declared": nothing measured, so the durable machine declaration (comment /
++    authorized run field) is the fallback; body prose is the last fallback. This keeps the
++    r1 #2 shape (an honest builder comment lets a verified review record a verdict) without
++    promoting a declaration to measured proof (AR F3).
++    """
++    card = card_or_id if isinstance(card_or_id, dict) else load_card(str(card_or_id))
++    if not card:
++        return set(), "", "card not found"
++    measured, gap = measured_builder_families(card)
++    if measured:
++        return measured, "measured", ""
++    declared = _declared_builder_families(card)
++    if declared:
++        return declared, "declared", gap or ""
++    return set(), "", gap or ""
++
++
++def admission_builder_families(card_or_id) -> tuple[set[str], str]:
++    """(families, gap) ADMISSION refuses on: exactly the set the verdict refuses on (r6).
++
++    `forbidden_families` IS the verdict refusal set: the resolver's builder families, every
++    parent's implementer families, and the card's own text-forbidden families (`FORBIDDEN
++    FAMILIES:` / a neither-line). r5 admitted on a narrower set, so a pin the card text
++    forbids was admitted and then blocked by the plugin after the work was done. Return that
++    one set; no second resolver. `gap` is still the lineage gap from
++    `authoritative_builder_families`, and a forbid line never clears it.
++    """
++    card = card_or_id if isinstance(card_or_id, dict) else load_card(str(card_or_id))
++    if not card:
++        return set(), "card not found"
++    _families, _source, gap = authoritative_builder_families(card)
++    return set(forbidden_families(card["id"])), gap or ""
++
++
++def durable_builder_families(card_or_id) -> set[str]:
++    """Every durable source naming the builder, measured first (see the resolver above)."""
++    return authoritative_builder_families(card_or_id)[0]
++
++
++def invalid_builder_declarations(card_or_id) -> list[str]:
++    """Raw `builder_family` values on this card that are not supported family identifiers."""
++    card = card_or_id if isinstance(card_or_id, dict) else load_card(str(card_or_id))
++    if not card:
++        return []
++    return declared_builder_field_provenance(card)[1]
++
++
++# --- effective reviewer engine (SHA-5749, AR F4) --------------------------------------
++# A review card's independence is not proven by "there is a model_override". r3 resolved the
++# pin only when it parsed, and returned None (permit) for an opaque alias, a conflicting
++# model/provider pair and an empty model. With no override the assignee's profile default
++# decides -- and that default can BE the builder family. Both shapes must fail closed.
++_PROFILE_ROOT = Path.home() / ".hermes" / "profiles"
++_MAIN_CONFIG = Path.home() / ".hermes" / "config.yaml"
+ 
+ 
++def _profile_config_path(assignee: str) -> Path | None:
++    name = (assignee or "").strip().lower()
++    root = Path(os.environ.get("RI_PROFILE_ROOT") or _PROFILE_ROOT)
++    if not name or name == "default":
++        return _MAIN_CONFIG if _MAIN_CONFIG.exists() else None
++    path = root / name / "config.yaml"
++    return path if path.exists() else None
++
++
++def _profile_engine_defaults(
++    assignee: str,
++) -> tuple[str, str, list[tuple[str, str]], str | None]:
++    """(default model, default provider, fallback pairs, problem) for an assignee profile."""
++    path = _profile_config_path(assignee)
++    if path is None:
++        return "", "", [], f"no profile config found for {assignee!r}"
++    try:
++        import yaml
++
++        cfg = yaml.safe_load(path.read_text()) or {}
++    except Exception as exc:  # noqa: BLE001 - any read/parse failure is "cannot prove"
++        return "", "", [], (
++            f"profile config {path} is unreadable ({type(exc).__name__}: {exc})"
++        )
++    if not isinstance(cfg, dict):
++        return "", "", [], f"profile config {path} is not a mapping"
++    model_cfg = cfg.get("model") or {}
++    if isinstance(model_cfg, str):
++        model, provider = model_cfg.strip(), ""
++    elif isinstance(model_cfg, dict):
++        model = str(model_cfg.get("default") or model_cfg.get("name") or "").strip()
++        provider = str(model_cfg.get("provider") or "").strip()
++    else:
++        model, provider = "", ""
++    fallbacks: list[tuple[str, str]] = []
++    for item in cfg.get("fallback_providers") or []:
++        if isinstance(item, dict):
++            fallbacks.append(
++                (str(item.get("model") or "").strip(), str(item.get("provider") or "").strip())
++            )
++        else:
++            # r5 (D2): a malformed entry must not silently vanish from the reachable set;
++            # ("", "") fails `_engine_identity`, so admission refuses instead.
++            fallbacks.append(("", ""))
++    if not model and not provider:
++        return "", "", fallbacks, f"profile {assignee!r} declares no default model"
++    return model, provider, fallbacks, None
++
++
++def _engine_identity(model: str, provider: str) -> tuple[str | None, str | None]:
++    """(family, problem) for one candidate engine pair. Unproven is a problem, never a pass."""
++    m = (model or "").strip()
++    p = (provider or "").strip().lower()
++    mf = model_family(m) if m else None
++    pf = PROVIDER_FAMILY.get(p) if p else None
++    if m and not mf:
++        return None, f"model {m!r} does not resolve to a known family"
++    if mf and pf and mf != pf:
++        return None, f"model {m!r} ({mf}) contradicts provider {provider!r} ({pf})"
++    fam = mf or pf
++    if not fam:
++        return None, "no model or direct provider resolves a family"
++    if fam not in SUPPORTED_FAMILIES:
++        return None, f"family {fam!r} is not supported"
++    return fam, None
++
++
++def effective_reviewer_families(
++    assignee: str, model: str = "", provider: str = ""
++) -> tuple[set[str], str | None]:
++    """Every family the review card's engine can actually be served on, or a named problem.
++
++    An explicit override is resolved strictly AND the profile's fallback chain is resolved
++    too: a 402 on the pin has already landed a review on an unplanned family once, so a
++    fallback that reaches the builder's family is not independent either (AR F4).
++    """
++    reachable: set[str] = set()
++    if (model or "").strip():
++        fam, problem = _engine_identity(model, provider)
++        if problem:
++            return set(), f"the card's model override cannot be resolved ({problem})"
++        reachable.add(fam)
++        # SHA-5749 r5 (D2): the parsed fallback chain is resolved even when the profile config
++        # EXISTS but declares no default model (cfg_problem is then "declares no default
++        # model", and r4 skipped the chain). A profile with no readable config at all yields
++        # no fallbacks, so an explicit pin on it still proceeds exactly as before.
++        _dm, _dp, fallbacks, _cfg_problem = _profile_engine_defaults(assignee)
++        for fmodel, fprovider in fallbacks:
++            ffam, fproblem = _engine_identity(fmodel, fprovider)
++            if fproblem:
++                return set(), (
++                    f"fallback engine {fmodel!r}/{fprovider!r} cannot be resolved ({fproblem})"
++                )
++            reachable.add(ffam)
++        return reachable, None
++    default_model, default_provider, fallbacks, problem = _profile_engine_defaults(assignee)
++    if problem:
++        return set(), f"there is no model override and {problem}"
++    fam, problem = _engine_identity(default_model, default_provider)
++    if problem:
++        return set(), f"the profile default engine cannot be resolved ({problem})"
++    reachable.add(fam)
++    for fmodel, fprovider in fallbacks:
++        ffam, fproblem = _engine_identity(fmodel, fprovider)
++        if fproblem:
++            return set(), (
++                f"fallback engine {fmodel!r}/{fprovider!r} cannot be resolved ({fproblem})"
++            )
++        reachable.add(ffam)
++    return reachable, None
++
++
++def review_claim_refusal(
++    task_id: str,
++    db: str | None = None,
++    *,
++    title: str = "",
++    body: str = "",
++    assignee: str = "",
++    model: str = "",
++    provider: str = "",
++) -> str | None:
++    """Claim-time (dispatch admission) refusal for a review card, or None.
++
++    Refuses, BEFORE any review work, when:
++      1. the builder cannot be named durably (the verdict gate would dead-end the card);
++      2. a machine declaration is not a supported family (an opaque value is not proof);
++      3. the reviewer engine cannot be resolved (opaque alias, conflicting model/provider,
++         no override and an unresolvable/no default);
++      4. any reachable reviewer family (pin or fallback) equals the builder family.
++    """
++    reviewer_owned = (assignee or "").strip().lower() in _REVIEWER_PROFILES
++    if not reviewer_owned and not is_review_title(title):
++        return None
++    card = {
++        "id": task_id,
++        "db": str(db) if db else "",
++        "title": title,
++        "body": body,
++        "assignee": assignee,
++    }
++    if db:
++        try:
++            loaded = _load_card_in(Path(db), task_id)
++        except Exception:
++            loaded = None
++        if loaded:
++            card = loaded
++    prev = os.environ.get("RI_BOARD_DBS")
++    if db:
++        os.environ["RI_BOARD_DBS"] = str(db)
++    try:
++        # Lineage = who built it (resolver + every parent's implementer families). A
++        # `FORBIDDEN FAMILIES:` line is not a builder, so it must not satisfy the
++        # "durable builder" check below; it only widens what admission refuses on.
++        lineage, _source, gap = authoritative_builder_families(card)
++        lineage = set(lineage)
++        if card.get("db"):
++            for parent_id in _parent_ids(card["db"], card["id"]):
++                lineage |= _ancestor_contribution(parent_id)
++        # The verdict's own refusal set (builder lineage + text-forbidden), not rebuilt here.
++        refused = set(forbidden_families(task_id))
++        rejected = invalid_builder_declarations(card)
++    finally:
++        if prev is None:
++            os.environ.pop("RI_BOARD_DBS", None)
++        else:
++            os.environ["RI_BOARD_DBS"] = prev
++    if rejected:
++        return (
++            "REVIEW-INDEPENDENCE: the builder declaration on this review card is not a "
++            "supported family (%s). An unrecognised value is not builder evidence, so the "
++            "review's independence cannot be proven. Use a family the fleet resolver knows "
++            "(deepseek / xai / openai / anthropic / minimax / moonshot / google / zai)."
++            % ", ".join(sorted(set(rejected)))
++        )
++    if not lineage:
++        detail = f" ({gap})" if gap else ""
++        return (
++            "REVIEW-INDEPENDENCE: no durable builder identifier on this review card. "
++            "The verdict gate cannot name the builder, so a completed review would be "
++            "refused after the work is done. Before re-dispatch, add `BUILDER: <family>` "
++            "as a task comment, set `builder_family` in a builder run's metadata, or add "
++            "`BUILDER-CARD: <task-id>` to the body." + detail
++        )
++    if gap:
++        # r5 (D1): an unresolved lineage gap is a refusal even when a declared set exists.
++        # A declaration is fallback-only; with an unbound parent whose builds are unmeasured
++        # the declared set can be false, and the verdict would dead-end on the parent.
++        return (
++            "REVIEW-INDEPENDENCE: the builder lineage of this review card is unresolved (%s). "
++            "A declared builder (%s) cannot clear it. Before re-dispatch, make the parent "
++            "name this card's artifact (same PR/head), add `BUILDER-CARD: <task-id>` pointing "
++            "at the measured build, or unlink the unrelated parent."
++            % (gap, ", ".join(sorted(lineage)))
++        )
++    reachable, problem = effective_reviewer_families(assignee, model, provider)
++    if problem:
++        return (
++            "REVIEW-INDEPENDENCE: cannot prove the reviewer engine on this review card: "
++            "%s. Refusing to spawn a review whose independence cannot be proven. Pin a "
++            "reviewer family explicitly (grok-4.7 / gpt-6.1-sol / minimax) or fix the "
++            "profile's default/fallback engine." % problem
++        )
++    hit = reachable & refused
++    if hit:
++        return (
++            "REVIEW-INDEPENDENCE: reviewer engine resolves to family %s (`%s` / `%s`), "
++            "which is a builder family (or a family the card text forbids) that the verdict "
++            "gate refuses for this card (%s). Refusing to spawn a "
++            "same-family self-review. Pin a different family (grok-4.7 / gpt-6.1-sol / "
++            "minimax) or clear the model override."
++            % (
++                ", ".join(sorted(hit)),
++                (model or "").strip() or "<profile default>",
++                (provider or "").strip() or "<profile default>",
++                ", ".join(sorted(refused)),
++            )
++        )
++    return None
++
++
+ _FORBID_FAMILIES_RE = re.compile(r"\bFORBIDDEN[ \t]+FAMILIES[ \t]*:[ \t]*([^\n]*)", re.I)
+ _FORBID_RE = re.compile(r"\bFORBID[ \t]*:[ \t]*([^\n]*)")
+ # "the reviewer must be neither anthropic nor deepseek" / "neither a, b nor c" on a line about review.
+@@ -1624,7 +2117,11 @@
+     found: set[str] = set()
+     declared = meta.get("builder_family")
+     if isinstance(declared, str) and declared.strip():
+-        found.add(declared.strip().lower())
++        # SHA-5749: normalize a served model id to its family. A raw model id in
++        # `forbidden` never matches a served family, so the guard failed open.
++        fam = _declared_family(declared)
++        if fam:
++            found.add(fam)
+     for dispatch in meta.get("engine_dispatches") or []:
+         if not isinstance(dispatch, dict):
+             continue
+@@ -2290,16 +2787,19 @@
+ 
+ def implementer_families(
+     task_id: str, *, _depth: int = 0, _seen: frozenset | None = None,
+-    _card: dict | None = None,
++    _card: dict | None = None, measured_only: bool = False,
+ ) -> set[str]:
+     """Implementer families of a card: its own measured runs, else (verdict cards only)
+-    the BUILDER: declaration backed by a citation of the graded artifact.
++    the durable machine declaration / BUILDER: declaration backed by a citation.
+ 
+     ``_depth`` / ``_seen`` are internal recursion guards (cap 4, cycle = no evidence).
+     ``_card`` is an ALREADY-RESOLVED card dict for ``task_id``, passed only by a caller
+     that resolved it off-board (``load_builder_card``, t_6a8403da). It does not widen the
+     lookup: with no ``_card`` the old ``load_card`` call runs unchanged, so a card the
+     allowlist cannot see still measures nothing here.
++
++    ``measured_only=True`` returns the MEASURED set only -- no declaration can enter. Used
++    by the authoritative resolver so admission and the verdict cannot be moved by prose.
+     """
+     seen = _seen or frozenset()
+     if _depth > _CITATION_MAX_DEPTH or task_id in seen:
+@@ -2310,9 +2810,19 @@
+     measured = _own_implementer_families(card)
+     if measured:
+         return measured
++    if measured_only:
++        return set()
+     body = card["body"]
+     if not _is_verdict_card(card) or declaration_fault(body) is not None:
+         return set()
++    # SHA-5749: a machine-written comment / `builder_family` field is a declared
++    # builder source and makes the implementers KNOWN exactly as now-validated
++    # declarations do. Without this the verdict plugin (implementer_known) refuses a
++    # review card whose only builder evidence is the durable comment it was told to add.
++    # The declaration is never labelled measured: it only clears the verdict gate.
++    machine = machine_declared_builder_families(card)
++    if machine:
++        return machine
+     declared = declared_builder_families(body)
+     if not declared or not _has_citation(body):
+         return set()
+@@ -2826,7 +3336,12 @@
+     card = load_card(task_id)
+     if not card:
+         return set()
+-    found = builder_families(card["body"])
++    # SHA-5749 (AR F2/F3): ONE resolver. Measured implementation lineage is authoritative;
++    # the durable machine declarations (comment / authorized `builder_family` field) and then
++    # body prose are fallback-only. A body token can neither widen nor narrow a measured
++    # builder set, so a false `BUILDER: xai` line cannot clear a measured deepseek review.
++    found, _builder_source, _builder_gap = authoritative_builder_families(card)
++    found = set(found)
+     # An AR card's declared REVIEWER is the family that must be PERMITTED; an
+     # AR-VERIFY card's is a second family that must be EXCLUDED. Same body line,
+     # opposite meaning -> branch on the card kind before discarding.
+@@ -3227,7 +3742,7 @@
+ 
+ 
+ def measured_implementer_families(
+-    task_id: str, *, _provenance: list[str] | None = None
++    task_id: str, *, _provenance: list[str] | None = None, measured_only: bool = False
+ ) -> tuple[set[str], str | None]:
+     """Implementer families from this card, each BUILDER-CARD, and each parent.
+ 
+@@ -3261,7 +3776,7 @@
+             )
+         if _provenance is not None and where:
+             _provenance.append(f"builder card {bid} resolved on board {where}")
+-        fams = implementer_families(bid, _card=linked_card)
++        fams = implementer_families(bid, _card=linked_card, measured_only=measured_only)
+         if not fams:
+             return set(), (
+                 f"builder unknown: BUILDER-CARD {bid} has no measured implementer session; "
+@@ -3280,7 +3795,7 @@
+         if kind:
+             return set(), _pointer_fault_reason(bid, kind, card, linked_card)
+         linked |= fams
+-    found = implementer_families(task_id) | linked
++    found = implementer_families(task_id, measured_only=measured_only) | linked
+     bound, unbound = _bound_parents(card)
+     # t_3fc5ca10: a parent may not SUPPLY the implementer families that clear a review
+     # unless it POSITIVELY names this card's artifact. ``_bound_parents`` trusts any
+@@ -3297,7 +3812,9 @@
+         parent = load_card(parent_id)
+         if parent is None or not names_same_artifact(card, parent):
+             continue
+-        found |= implementer_families(parent_id, _card=parent)
++        found |= implementer_families(
++            parent_id, _card=parent, measured_only=measured_only
++        )
+     # A build that ran on another host is measured only from the puller's ledger.
+     # Card prose (BUILDER: / BUILDER-SERVED:) never reaches this set.
+     found |= _remote_build_families(card, _artifact)
+@@ -3567,7 +4084,10 @@
+         # `BUILDER: human` is the one declaration that is not a family:
+         # there is no model to collide with, so reviewer-vs-builder is
+         # impossible. A cited remote record already in `measured` outranks it.
+-        known = bool(measured)
++        # SHA-5749: a comment/`builder_family` field is a declared, machine-written
++        # builder source and makes the builder KNOWN exactly as a measured run does.
++        # A body-only BUILDER: line keeps the strict old behaviour.
++        known = bool(measured) or bool(machine_declared_builder_families(card))
+         if not known and not forbidden and declared_human_builder(card["body"]):
+             # `BUILDER: human` needs PROOF, not a string: an orchestrator-attested run on this
+             # card (provenance_run). Without it the gate refuses; it never treats the
+@@ -3677,7 +4197,7 @@
+ )
+ 
+ 
+-def missing_builder_warning(title: str, body: str, assignee: str = "") -> str | None:
++def missing_builder_warning(title: str, body: str, assignee: str = "", card: dict | None = None) -> str | None:
+     """Claim-time trap. A reviewer card with no BUILDER token cannot record a verdict.
+ 
+     Returns the warning text, or None when the card is not a review card or the
+@@ -3694,6 +4214,8 @@
+         return None
+     if builder_families(body) or declared_human_builder(body):
+         return None
++    if card is not None and machine_declared_builder_families(card):
++        return None
+     return MISSING_BUILDER_WARNING
+ 
+ 
+diff --git a/plugins/review-independence/__init__.py b/plugins/review-independence/__init__.py
+--- a/plugins/review-independence/__init__.py
++++ b/plugins/review-independence/__init__.py
+@@ -62,7 +62,12 @@
+         if reviewer:
+             implementers = ri.implementer_families(task_id)
+             forbidden |= implementers
+-            implementer_known = bool(implementers)
++            # A bound, measured, gap-free lineage (the resolver's "measured" source) is a
++            # known implementer even though implementer_families does not walk parents.
++            # A body/declared `BUILDER:` line is source "declared" and never counts here.
++            fams_measured, source, gap = ri.authoritative_builder_families(task_id)
++            measured_known = source == "measured" and bool(fams_measured) and not gap
++            implementer_known = bool(implementers) or measured_known
+         reason = ri.refuse_reason(
+             served=fams, forbidden=forbidden, served_known=bool(fams), implementer_known=implementer_known
+         )
+@@ -98,6 +103,7 @@
+         return None
+     warning = ri.missing_builder_warning(
+         card.get("title") or "", card.get("body") or "", card.get("assignee") or "",
++        card=card,
+     )
+     if not warning:
+         return None
+-- 
+2.42.0
+
